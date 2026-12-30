@@ -1,0 +1,44 @@
+name: Windows build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run package:win
+      - name: Install it and check the installed app
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/JARVIS-Setup-*.exe)[0].FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter JARVIS.exe | Select-Object -First 1
+          if (-not $exe) { throw 'The installer did not install JARVIS.exe' }
+          node scripts/smoke-installed.mjs $exe.FullName
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Setup
+          path: dist/JARVIS-Setup-*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-screenshots
+          path: test-results/
+          if-no-files-found: ignore

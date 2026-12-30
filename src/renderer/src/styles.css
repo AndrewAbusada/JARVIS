@@ -1,0 +1,605 @@
+:root {
+  --void: #02060d;
+  --deep: #061223;
+  --line: rgb(98 176 224 / 0.17);
+  --line-strong: rgb(98 190 240 / 0.42);
+  --text: #d9ecf7;
+  --muted-text: #8ba9bd;
+  --blue: #2f7dff;
+  --cyan: #58dcff;
+  --amber: #e9b16a;
+  --red: #ff7a63;
+  --tone: var(--cyan);
+  --display: 'Chakra Petch', 'Segoe UI', sans-serif;
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+  background: var(--void);
+  color: var(--text);
+  font: 400 14px/1.55 'Manrope Variable', 'Segoe UI', sans-serif;
+  user-select: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.app {
+  height: 100%;
+  display: grid;
+  grid-template-rows: 44px 1fr;
+  background: radial-gradient(90% 80% at 34% 46%, #08203a 0%, #04101f 42%, var(--void) 78%);
+}
+
+.app[data-state='muted'] {
+  --tone: var(--amber);
+}
+
+.app[data-state='error'] {
+  --tone: var(--red);
+}
+
+/* Title bar. The right side is left clear for the Windows buttons. */
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 0 calc(100vw - env(titlebar-area-width, 100vw) + 20px) 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--void);
+  app-region: drag;
+}
+
+.titlebar h1 {
+  font: 600 17px/1 var(--display);
+  letter-spacing: 0.3em;
+  color: #f1faff;
+}
+
+.titlebar nav {
+  display: flex;
+  align-self: stretch;
+  gap: 4px;
+  app-region: no-drag;
+}
+
+.titlebar nav button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--muted-text);
+  cursor: pointer;
+  transition: color 160ms;
+}
+
+.titlebar nav button:hover,
+.titlebar nav button[aria-current] {
+  color: var(--text);
+}
+
+.titlebar nav button::after {
+  content: '';
+  position: absolute;
+  inset: auto 12px -1px;
+  height: 2px;
+  background: var(--cyan);
+  transform: scaleX(0);
+  transition: transform 260ms var(--ease);
+}
+
+.titlebar nav button[aria-current]::after {
+  transform: scaleX(1);
+}
+
+.titlebar nav button:focus-visible {
+  outline-offset: -4px;
+}
+
+.clock {
+  margin-left: auto;
+  display: flex;
+  gap: 14px;
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+
+.clock strong {
+  font: 500 15px/1.5 var(--display);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Main area */
+main {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  transition: grid-template-columns 480ms var(--ease);
+}
+
+.app[data-view='history'] main,
+.app[data-view='settings'] main {
+  grid-template-columns: minmax(0, 1fr) 460px;
+}
+
+.stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.core {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.status {
+  min-height: 180px;
+  padding: 0 28px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.state-name {
+  font: 500 27px/1.2 var(--display);
+  letter-spacing: 0.06em;
+  color: var(--tone);
+  text-shadow: 0 0 26px color-mix(in srgb, var(--tone) 55%, transparent);
+  transition: color 400ms;
+}
+
+.state-detail {
+  max-width: 56ch;
+  min-height: 24px;
+  margin: 4px 0 10px;
+  color: var(--muted-text);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.status-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.mic {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 20px 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: rgb(14 44 74 / 0.55);
+  cursor: pointer;
+  transition:
+    background 160ms,
+    border-color 300ms,
+    color 300ms;
+}
+
+.mic:hover {
+  background: rgb(24 68 110 / 0.7);
+}
+
+.mic[aria-pressed='true'] {
+  border-color: rgb(233 177 106 / 0.6);
+  background: rgb(233 177 106 / 0.1);
+  color: var(--amber);
+}
+
+/* Always tells the truth about the microphone, even while a look is being previewed. */
+.mic-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--muted-text);
+}
+
+.mic-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.mic-status[data-use='on'] {
+  color: var(--cyan);
+}
+
+.mic-status[data-use='on']::before {
+  background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+}
+
+.mic-status[data-use='muted'] {
+  color: var(--amber);
+}
+
+/* Computer readings */
+.readout {
+  position: absolute;
+  top: 26px;
+  left: 26px;
+  width: 104px;
+  display: grid;
+  gap: 18px;
+}
+
+.reading dt {
+  color: var(--muted-text);
+  font-size: 13px;
+}
+
+.reading dd {
+  display: grid;
+}
+
+.reading-value {
+  font: 500 21px/1.35 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-bar {
+  height: 2px;
+  margin: 3px 0 5px;
+  background: var(--line);
+}
+
+.reading-bar span {
+  display: block;
+  height: 100%;
+  background: var(--cyan);
+  transform-origin: left;
+  transition: transform 900ms var(--ease);
+}
+
+.reading-detail {
+  font-size: 12px;
+  color: var(--muted-text);
+}
+
+/* Side sheet */
+.sheet {
+  min-height: 0;
+  overflow: hidden auto;
+  border-left: 1px solid var(--line);
+  background: linear-gradient(200deg, rgb(12 34 60 / 0.6), rgb(3 10 20 / 0.72) 60%);
+  scrollbar-width: thin;
+  scrollbar-color: rgb(98 176 224 / 0.35) transparent;
+}
+
+.sheet-body {
+  padding: 26px 26px 32px;
+  animation: arrive 420ms var(--ease);
+}
+
+.settings {
+  width: 459px;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+.sheet h2 {
+  font: 500 20px/1.3 var(--display);
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+
+.empty,
+.note {
+  color: var(--muted-text);
+}
+
+.note {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 0 16px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--muted-text);
+  cursor: pointer;
+}
+
+.quiet:hover {
+  color: var(--text);
+}
+
+.messages,
+.conversations {
+  list-style: none;
+  padding: 0;
+}
+
+.messages {
+  display: grid;
+  gap: 18px;
+  margin: 20px 0 28px;
+  user-select: text;
+}
+
+.messages span {
+  font: 500 13px/1.4 var(--display);
+  color: var(--muted-text);
+}
+
+.messages [data-role='assistant'] span {
+  color: var(--cyan);
+}
+
+.messages p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.conversations {
+  margin-bottom: 24px;
+}
+
+.conversations button {
+  width: 100%;
+  display: grid;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conversations button:hover strong {
+  color: var(--cyan);
+}
+
+.conversations strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversations span {
+  font-size: 12.5px;
+  color: var(--muted-text);
+}
+
+/* Settings */
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin-bottom: 30px;
+}
+
+legend {
+  padding: 0 0 4px;
+  font: 500 15px/1.4 var(--display);
+  color: var(--cyan);
+}
+
+.row,
+.stacked {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 56px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgb(16 48 80 / 0.5);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 160ms;
+}
+
+.button:hover:not(:disabled) {
+  background: rgb(30 80 128 / 0.65);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.button[aria-pressed='true'] {
+  border-color: var(--cyan);
+  background: rgb(47 125 255 / 0.28);
+}
+
+.button.danger {
+  border-color: rgb(255 122 99 / 0.45);
+  background: none;
+  color: var(--red);
+}
+
+.button.danger:hover {
+  background: rgb(255 122 99 / 0.12);
+}
+
+.button.danger.solid {
+  background: #b93a26;
+  color: #fff;
+}
+
+.confirm,
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choices {
+  margin-top: 12px;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: rgb(6 18 35 / 0.8);
+  color: var(--text);
+  font: 500 12.5px/1.5 var(--display);
+}
+
+.keys {
+  min-width: 128px;
+  padding: 0 8px;
+  gap: 0;
+}
+
+select {
+  width: 220px;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--deep);
+  text-overflow: ellipsis;
+}
+
+[role='switch'] {
+  appearance: none;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: rgb(6 18 35 / 0.8);
+  cursor: pointer;
+  transition: background 200ms;
+}
+
+[role='switch']::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 3px;
+  border-radius: 50%;
+  background: var(--muted-text);
+  transition: transform 220ms var(--ease);
+}
+
+[role='switch']:checked {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+[role='switch']:checked::before {
+  transform: translateX(18px);
+  background: #fff;
+}
+
+[role='switch']:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.volume output {
+  width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+[type='range'] {
+  width: 168px;
+  accent-color: var(--cyan);
+}
+
+/* The core needs the room more than the readings do. */
+@media (max-width: 1240px) {
+  .app:not([data-view='live']) .readout {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .readout {
+    display: none;
+  }
+}
+
+.app[data-calm] *,
+.app[data-calm] *::before,
+.app[data-calm] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

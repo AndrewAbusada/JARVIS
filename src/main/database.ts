@@ -1,0 +1,144 @@
+import { existsSync, renameSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import type { Conversation, Message } from '@shared/api'
+import { cleanSettings, DEFAULT_SETTINGS, type Settings } from '@shared/settings'
+
+/** Each entry upgrades the database by one version. Never edit an entry that has shipped. */
+const MIGRATIONS = [
+  `
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE conversations (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE INDEX messages_by_conversation ON messages(conversation_id, id);
+  `
+]
+
+export class Database {
+  private readonly db: DatabaseSync
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path)
+    try {
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;')
+      this.migrate()
+    } catch (error) {
+      this.db.close()
+      throw error
+    }
+  }
+
+  private migrate(): void {
+    const { user_version } = this.db.prepare('PRAGMA user_version').get() as { user_version: number }
+    if (user_version > MIGRATIONS.length) {
+      throw new Error('This data was saved by a newer version of JARVIS.')
+    }
+    for (let version = user_version; version < MIGRATIONS.length; version++) {
+      this.db.exec(`BEGIN; ${MIGRATIONS[version]} PRAGMA user_version = ${version + 1}; COMMIT;`)
+    }
+  }
+
+  loadSettings(): Settings {
+    const rows = this.db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[]
+    const stored: Record<string, unknown> = {}
+    for (const { key, value } of rows) {
+      try {
+        stored[key] = JSON.parse(value)
+      } catch {
+        // An unreadable value falls back to its default.
+      }
+    }
+    return { ...DEFAULT_SETTINGS, ...cleanSettings(stored) }
+  }
+
+  saveSettings(patch: Partial<Settings>): void {
+    const save = this.db.prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value'
+    )
+    for (const [key, value] of Object.entries(patch)) save.run(key, JSON.stringify(value))
+  }
+
+  startConversation(title: string, now = Date.now()): number {
+    const { lastInsertRowid } = this.db
+      .prepare('INSERT INTO conversations (title, started_at, updated_at) VALUES (?, ?, ?)')
+      .run(title, now, now)
+    return Number(lastInsertRowid)
+  }
+
+  addMessage(conversationId: number, role: Message['role'], content: string, now = Date.now()): number {
+    const { lastInsertRowid } = this.db
+      .prepare('INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)')
+      .run(conversationId, role, content, now)
+    this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, conversationId)
+    return Number(lastInsertRowid)
+  }
+
+  listConversations(): Conversation[] {
+    return this.db
+      .prepare(
+        `SELECT c.id, c.title, c.started_at AS startedAt, c.updated_at AS updatedAt, COUNT(m.id) AS messageCount
+         FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
+         GROUP BY c.id ORDER BY c.updated_at DESC, c.id DESC`
+      )
+      .all() as unknown as Conversation[]
+  }
+
+  getMessages(conversationId: number): Message[] {
+    return this.db
+      .prepare(
+        `SELECT id, conversation_id AS conversationId, role, content, created_at AS createdAt
+         FROM messages WHERE conversation_id = ? ORDER BY id`
+      )
+      .all(conversationId) as unknown as Message[]
+  }
+
+  deleteConversation(id: number): void {
+    this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id)
+  }
+
+  clearHistory(): void {
+    this.db.exec('DELETE FROM conversations')
+  }
+
+  close(): void {
+    this.db.close()
+  }
+}
+
+const SQLITE_CORRUPT = 11
+const SQLITE_NOTADB = 26
+
+/**
+ * Open the saved data. A damaged file is moved aside, never deleted, and a fresh one is started.
+ * Other failures, such as a locked file, are passed on because the data itself may be fine.
+ */
+export function openDatabase(path: string): { database: Database; damagedCopy: string | null } {
+  try {
+    return { database: new Database(path), damagedCopy: null }
+  } catch (error) {
+    const code = (error as { errcode?: number }).errcode
+    if ((code !== SQLITE_CORRUPT && code !== SQLITE_NOTADB) || !existsSync(path)) throw error
+    const damagedCopy = `${path}.damaged-${Date.now()}`
+    renameSync(path, damagedCopy)
+    for (const suffix of ['-wal', '-shm']) {
+      if (existsSync(path + suffix)) renameSync(path + suffix, damagedCopy + suffix)
+    }
+    return { database: new Database(path), damagedCopy }
+  }
+}

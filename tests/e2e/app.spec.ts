@@ -1,0 +1,202 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { Database } from '../../src/main/database'
+
+const SHOTS = 'test-results/screens'
+let data: string
+let app: ElectronApplication
+let page: Page
+
+async function launch(...extra: string[]): Promise<void> {
+  const linux = process.platform === 'linux' ? ['--no-sandbox'] : []
+  app = await _electron.launch({
+    args: ['.', ...linux, '--use-fake-device-for-media-stream', ...extra],
+    env: { ...(process.env as Record<string, string>), JARVIS_USER_DATA: data }
+  })
+  page = await app.firstWindow()
+  await expect(page.getByRole('heading', { name: 'JARVIS' })).toBeVisible()
+}
+
+const windowState = (): Promise<{ visible: boolean; onTop: boolean }> =>
+  app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]!
+    return { visible: window.isVisible(), onTop: window.isAlwaysOnTop() }
+  })
+const stateName = () => page.locator('.state-name')
+const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` })
+
+test.beforeAll(() => mkdirSync(SHOTS, { recursive: true }))
+test.beforeEach(() => {
+  data = mkdtempSync(join(tmpdir(), 'jarvis-e2e-'))
+})
+test.afterEach(async () => {
+  await app.close()
+  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
+
+test('opens in standby with real readings, no invented content and no page errors', async () => {
+  await launch()
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+  await page.reload()
+  await expect(stateName()).toHaveText('Standby')
+  await expect(page.getByText('Nothing said yet.')).toBeVisible()
+  await expect(page.locator('.reading-value').first()).toHaveText(/^\d+%$/, { timeout: 10_000 })
+  const total = await app.evaluate(() => process.getSystemMemoryInfo().total / 1024 ** 2)
+  await expect(page.locator('.reading-detail').nth(1)).toContainText(`of ${total.toFixed(1)} GB`)
+  await page.getByRole('button', { name: 'History' }).click()
+  await expect(page.getByText('No conversations yet.')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('the core is really animated', async () => {
+  await launch()
+  const picture = () => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL())
+  const first = await picture()
+  expect(first.length).toBeGreaterThan(20_000)
+  await expect.poll(picture).not.toBe(first)
+})
+
+test('the page has no direct access to the computer', async () => {
+  await launch()
+  const reach = await page.evaluate(() => ({
+    require: typeof (globalThis as Record<string, unknown>)['require'],
+    process: typeof (globalThis as Record<string, unknown>)['process'],
+    popup: window.open('https://example.com')
+  }))
+  expect(reach).toEqual({ require: 'undefined', process: 'undefined', popup: null })
+  const camera = await page.evaluate(() =>
+    navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'allowed', (e: Error) => e.name)
+  )
+  expect(camera).toBe('NotAllowedError')
+})
+
+test('mute is saved, and blocks the microphone', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Mute microphone', exact: true }).click()
+  await expect(stateName()).toHaveText('Muted')
+  const attempt = await page.evaluate(() =>
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'allowed', (e: Error) => e.name)
+  )
+  expect(attempt).toBe('NotAllowedError')
+  await app.close()
+  await launch()
+  await expect(stateName()).toHaveText('Muted')
+  await page.getByRole('button', { name: 'Unmute microphone' }).click()
+  await expect(stateName()).toHaveText('Standby')
+})
+
+test('microphone test listens for real, and muting stops it', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Test microphone' }).click()
+  await expect(stateName()).toHaveText('Listening')
+  await expect(page.locator('.mic-status')).toHaveText('Microphone in use')
+  await shot('mic-test')
+  await page.getByRole('button', { name: 'Mute microphone', exact: true }).click()
+  await expect(stateName()).toHaveText('Muted')
+  await expect(page.getByRole('button', { name: 'Test microphone' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Unmute microphone' }).click()
+  await expect(stateName()).toHaveText('Standby')
+  await page.getByRole('button', { name: 'Test microphone' }).click()
+  await expect(stateName()).toHaveText('Listening')
+  await page.getByRole('button', { name: 'History' }).click()
+  await expect(stateName()).toHaveText('Standby')
+})
+
+test('the chime plays and returns to standby', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Play a chime' }).click()
+  await expect(stateName()).toHaveText('Speaking')
+  await expect(stateName()).toHaveText('Standby')
+})
+
+test('previews all six states without changing the real one', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  for (const name of ['Standby', 'Listening', 'Thinking', 'Speaking', 'Muted', 'Error']) {
+    await page.getByRole('group', { name: 'Preview the six states' }).getByRole('button', { name }).click()
+    await expect(stateName()).toHaveText(name)
+    await expect(page.getByText('Preview only')).toBeVisible()
+    await page.waitForTimeout(1300) // Let the look finish blending for the picture.
+    await shot(`state-${name.toLowerCase()}`)
+    const real = await page.evaluate(() => window.jarvis.getSnapshot())
+    expect(real.state).toBe('standby')
+    await expect(page.locator('.mic-status')).toHaveText('Microphone not in use')
+  }
+  await page.getByRole('button', { name: 'End preview' }).click()
+  await expect(page.getByText('Preview only')).toBeHidden()
+})
+
+test('changes the shortcut, and explains one that is unusable', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.keys').click()
+  await page.keyboard.press('Control+Alt+Shift+K')
+  await expect(page.locator('.keys')).toHaveText('CtrlAltShiftK')
+  const registered = () =>
+    app.evaluate(({ globalShortcut }) => ['Control+Alt+Shift+K', 'Control+Alt+J'].map((s) => globalShortcut.isRegistered(s)))
+  expect(await registered()).toEqual([true, false])
+  const refused = await page.evaluate(() => window.jarvis.setShortcut('Shift+J'))
+  expect(refused.ok).toBe(false)
+  expect(await registered()).toEqual([true, false])
+})
+
+test('settings survive a restart', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByLabel('Stay on top of other windows').check()
+  await page.getByLabel('JARVIS volume').fill('35')
+  await expect(page.locator('output')).toHaveText('35%')
+  await expect.poll(async () => (await windowState()).onTop).toBe(true)
+  await app.close()
+  await launch()
+  expect((await windowState()).onTop).toBe(true)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.locator('output')).toHaveText('35%')
+})
+
+test('closing hides to the tray, and a second start brings the window back', async () => {
+  await launch()
+  await expect.poll(async () => (await windowState()).visible).toBe(true)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close())
+  await expect.poll(async () => (await windowState()).visible).toBe(false)
+  await app.evaluate(({ app }) => app.emit('second-instance'))
+  await expect.poll(async () => (await windowState()).visible).toBe(true)
+})
+
+test('starts without a window when Windows launches it at sign-in', async () => {
+  await launch('--hidden')
+  await page.waitForTimeout(1000)
+  expect((await windowState()).visible).toBe(false)
+})
+
+test('shows, opens and deletes saved conversations', async () => {
+  const seed = new Database(join(data, 'jarvis.db'))
+  const id = seed.startConversation('Test conversation')
+  seed.addMessage(id, 'user', 'Test question')
+  seed.addMessage(id, 'assistant', 'Test answer')
+  seed.close()
+  await launch()
+  await page.getByRole('button', { name: 'History' }).click()
+  await page.getByRole('button', { name: /Test conversation.*2 messages/ }).click()
+  await expect(page.getByText('Test answer')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete conversation' }).click()
+  await page.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.getByText('No conversations yet.')).toBeVisible()
+})
+
+test('fits the smallest window', async () => {
+  await launch()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(940, 640))
+  await page.waitForTimeout(700)
+  await shot('small-live')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.waitForTimeout(700)
+  await shot('small-settings')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

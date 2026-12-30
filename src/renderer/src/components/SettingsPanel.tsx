@@ -1,0 +1,293 @@
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { ASSISTANT_STATES } from '@shared/assistant'
+import type { EditableSettings } from '@shared/settings'
+import { shortcutKeys, toAccelerator } from '@shared/shortcut'
+import { describeAudioError, playTestSound, startMicrophone, stopAudio } from '../lib/audio'
+import { STATE_NAME } from '../lib/labels'
+import { useStore } from '../lib/store'
+
+function Toggle(props: {
+  label: string
+  note?: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (checked: boolean) => void
+}): React.JSX.Element {
+  const id = useId()
+  return (
+    <div className="row">
+      <div>
+        <label htmlFor={id}>{props.label}</label>
+        {props.note && <p className="note">{props.note}</p>}
+      </div>
+      <input
+        id={id}
+        type="checkbox"
+        role="switch"
+        checked={props.checked}
+        disabled={props.disabled}
+        onChange={(event) => props.onChange(event.target.checked)}
+      />
+    </div>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
+  return (
+    <fieldset>
+      <legend>{title}</legend>
+      {children}
+    </fieldset>
+  )
+}
+
+function ShortcutRow({ accelerator, active }: { accelerator: string; active: boolean }): React.JSX.Element {
+  const [recording, setRecording] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!recording) return
+    const onKey = async (event: KeyboardEvent): Promise<void> => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.code === 'Escape') return setRecording(false)
+      const chosen = toAccelerator(event)
+      if (!chosen) return
+      setRecording(false)
+      const result = await window.jarvis.setShortcut(chosen)
+      setError(result.ok ? '' : result.error)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [recording])
+
+  const problem = error || (active ? '' : 'Another program is using this shortcut, so it does nothing right now.')
+  return (
+    <div className="row">
+      <div>
+        <span id="shortcut-label">Shortcut to open JARVIS</span>
+        <p className="note" role="status">
+          {recording
+            ? 'Press the new keys together, such as Ctrl + Alt + Space. Esc cancels.'
+            : problem || 'Works from any program.'}
+        </p>
+      </div>
+      <button
+        className="button keys"
+        aria-describedby="shortcut-label"
+        aria-pressed={recording}
+        onClick={() => {
+          setError('')
+          setRecording(!recording)
+        }}
+        onBlur={() => setRecording(false)}
+      >
+        {recording ? 'Press keys' : shortcutKeys(accelerator).map((key) => <kbd key={key}>{key}</kbd>)}
+      </button>
+    </div>
+  )
+}
+
+function useAudioDevices(): { inputs: MediaDeviceInfo[]; outputs: MediaDeviceInfo[] } {
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
+  useEffect(() => {
+    const load = (): void => void navigator.mediaDevices.enumerateDevices().then(setDevices)
+    load()
+    navigator.mediaDevices.addEventListener('devicechange', load)
+    return () => navigator.mediaDevices.removeEventListener('devicechange', load)
+  }, [])
+  // "default" and "communications" repeat a real device that is already listed.
+  const real = devices.filter((d) => d.deviceId && !['default', 'communications'].includes(d.deviceId))
+  return {
+    inputs: real.filter((d) => d.kind === 'audioinput'),
+    outputs: real.filter((d) => d.kind === 'audiooutput')
+  }
+}
+
+function DeviceRow(props: {
+  label: string
+  value: string
+  devices: MediaDeviceInfo[]
+  onChange: (id: string) => void
+}): React.JSX.Element {
+  const id = useId()
+  const missing = props.value !== '' && !props.devices.some((d) => d.deviceId === props.value)
+  return (
+    <div className="row">
+      <label htmlFor={id}>{props.label}</label>
+      <select id={id} value={props.value} onChange={(event) => props.onChange(event.target.value)}>
+        <option value="">Windows default</option>
+        {missing && <option value={props.value}>Not connected</option>}
+        {props.devices.map((device, i) => (
+          <option key={device.deviceId} value={device.deviceId}>
+            {device.label || `Device ${i + 1}`}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+export function SettingsPanel(): React.JSX.Element | null {
+  const snapshot = useStore((s) => s.snapshot)
+  const preview = useStore((s) => s.preview)
+  const setPreview = useStore((s) => s.setPreview)
+  const { inputs, outputs } = useAudioDevices()
+  const [startupError, setStartupError] = useState('')
+
+  // Leaving Settings always lets go of the microphone.
+  useEffect(
+    () => () => {
+      stopAudio()
+      void window.jarvis.setActivity('idle')
+    },
+    []
+  )
+
+  if (!snapshot) return null
+  const { settings, facts, startup, shortcutActive, version } = snapshot
+  const update = (patch: Partial<EditableSettings>): void => void window.jarvis.updateSettings(patch)
+  const testing = facts.activity === 'listening'
+
+  async function toggleMicTest(): Promise<void> {
+    setPreview(null)
+    if (testing) {
+      stopAudio()
+      return window.jarvis.setActivity('idle')
+    }
+    try {
+      await startMicrophone(settings.inputDeviceId)
+      await window.jarvis.clearError()
+      await window.jarvis.setActivity('listening')
+    } catch (error) {
+      await window.jarvis.reportError({ source: 'microphone', message: describeAudioError(error) })
+    }
+  }
+
+  async function testSpeaker(): Promise<void> {
+    setPreview(null)
+    await window.jarvis.setActivity('speaking')
+    try {
+      await playTestSound(settings.outputDeviceId, settings.outputVolume)
+      await window.jarvis.setActivity('idle')
+    } catch {
+      stopAudio()
+      await window.jarvis.reportError({
+        source: 'audio-output',
+        message: 'The speaker could not play. Choose another one in Settings.'
+      })
+    }
+  }
+
+  return (
+    <section className="sheet-body settings" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+
+      <Group title="Window">
+        <ShortcutRow accelerator={settings.shortcut} active={shortcutActive} />
+        <Toggle
+          label="Start with Windows"
+          note={
+            startupError ||
+            (startup.supported ? 'Starts quietly in the tray when you sign in.' : 'Available in the installed Windows app.')
+          }
+          checked={startup.enabled}
+          disabled={!startup.supported}
+          onChange={async (enabled) => {
+            const result = await window.jarvis.setLaunchAtStartup(enabled)
+            setStartupError(result.ok ? '' : result.error)
+          }}
+        />
+        <Toggle
+          label="Keep running when closed"
+          note="The close button hides JARVIS in the tray instead of quitting."
+          checked={settings.closeToTray}
+          onChange={(closeToTray) => update({ closeToTray })}
+        />
+        <Toggle
+          label="Stay on top of other windows"
+          checked={settings.alwaysOnTop}
+          onChange={(alwaysOnTop) => update({ alwaysOnTop })}
+        />
+      </Group>
+
+      <Group title="Sound">
+        <DeviceRow
+          label="Microphone"
+          value={settings.inputDeviceId}
+          devices={inputs}
+          onChange={(inputDeviceId) => {
+            if (testing) void toggleMicTest()
+            update({ inputDeviceId })
+          }}
+        />
+        <div className="row">
+          <div>
+            <span>Microphone test</span>
+            <p className="note">
+              {facts.muted
+                ? 'Unmute the microphone to test it.'
+                : 'Speak and watch the core move. Nothing is recorded or sent.'}
+            </p>
+          </div>
+          <button className="button" disabled={facts.muted || facts.activity === 'speaking'} onClick={toggleMicTest}>
+            {testing ? 'Stop test' : 'Test microphone'}
+          </button>
+        </div>
+        <DeviceRow
+          label="Speaker"
+          value={settings.outputDeviceId}
+          devices={outputs}
+          onChange={(outputDeviceId) => update({ outputDeviceId })}
+        />
+        <div className="row">
+          <label htmlFor="volume">JARVIS volume</label>
+          <div className="volume">
+            <input
+              id="volume"
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(settings.outputVolume * 100)}
+              onChange={(event) => update({ outputVolume: Number(event.target.value) / 100 })}
+            />
+            <output htmlFor="volume">{Math.round(settings.outputVolume * 100)}%</output>
+          </div>
+        </div>
+        <div className="row">
+          <span>Speaker test</span>
+          <button className="button" disabled={facts.activity !== 'idle'} onClick={testSpeaker}>
+            Play a chime
+          </button>
+        </div>
+      </Group>
+
+      <Group title="Appearance">
+        <Toggle
+          label="Calmer motion"
+          note="Slows the animation and turns off transitions."
+          checked={settings.reducedMotion}
+          onChange={(reducedMotion) => update({ reducedMotion })}
+        />
+        <div className="stacked">
+          <span id="preview-label">Preview the six states</span>
+          <p className="note">This only changes the picture. JARVIS is not really doing these things.</p>
+          <div className="choices" role="group" aria-labelledby="preview-label">
+            {ASSISTANT_STATES.map((state) => (
+              <button
+                key={state}
+                className="button"
+                aria-pressed={preview === state}
+                onClick={() => setPreview(preview === state ? null : state)}
+              >
+                {STATE_NAME[state]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Group>
+
+      <p className="note">JARVIS {version}, Phase 1. Settings and history stay on this computer.</p>
+    </section>
+  )
+}
