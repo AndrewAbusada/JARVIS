@@ -38,10 +38,13 @@ try {
 
   // Fetch the real voice files the way a person does, then make the installed app speak.
   await page.getByRole('button', { name: 'Download voice files' }).click()
-  await page.waitForFunction(async () => (await window.jarvis.getSnapshot()).voice.engine === 'ready', null, {
-    timeout: 300_000,
-    polling: 1000
-  })
+  for (let second = 0; ; second++) {
+    const { voice } = await snapshot()
+    if (voice.engine === 'ready') break
+    assert.equal(voice.problem, '')
+    assert.ok(second < 300, `Voice is not ready after 5 minutes: ${JSON.stringify(voice)}`)
+    await sleep(1000)
+  }
   await page.getByRole('button', { name: 'Play a sample' }).click()
   await page.locator('.state-name', { hasText: 'Speaking' }).waitFor()
   await page.locator('.state-name', { hasText: 'Standby' }).waitFor({ timeout: 40_000 })
