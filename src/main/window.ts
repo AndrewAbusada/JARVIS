@@ -21,7 +21,9 @@ export function createWindow(options: { alwaysOnTop: boolean; icon: string }): B
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // JARVIS has to be able to speak without the window being clicked first.
+      autoplayPolicy: 'no-user-gesture-required'
     }
   })
 

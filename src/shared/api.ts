@@ -9,7 +9,37 @@ export interface Snapshot {
   /** False when another program already owns the shortcut. */
   shortcutActive: boolean
   /** Unsupported when running from source, because Windows would start the wrong program. */
+  voice: VoiceStatus
+  /** The key itself never leaves the desktop side. */
+  hasApiKey: boolean
+  micUse: MicUse
   startup: { supported: boolean; enabled: boolean }
+}
+
+export interface VoiceStatus {
+  files: 'missing' | 'downloading' | 'ready'
+  /** 0 to 1 while downloading. */
+  progress: number
+  /** Why the last download failed. */
+  problem: string
+  engine: 'off' | 'starting' | 'ready'
+}
+
+/** What the microphone is being used for right now. */
+export type MicUse = 'off' | 'wake-word' | 'conversation' | 'test'
+
+/** The conversation as it happens. */
+export interface Live {
+  messages: { id: string; role: Message['role']; content: string }[]
+  /** What you are saying, before you finish. */
+  hearing: string
+}
+
+export interface SpokenChunk {
+  turn: number
+  index: number
+  samples: Float32Array<ArrayBuffer>
+  sampleRate: number
 }
 
 export interface Telemetry {
@@ -53,6 +83,23 @@ export const CHANNELS = {
   getMessages: 'history:messages',
   deleteConversation: 'history:delete',
   clearHistory: 'history:clear',
+  setApiKey: 'ai:set-key',
+  removeApiKey: 'ai:remove-key',
+  openKeyPage: 'ai:open-key-page',
+  downloadVoice: 'voice:download',
+  talk: 'voice:talk',
+  stopTalking: 'voice:stop-talking',
+  tryVoice: 'voice:try',
+  newConversation: 'voice:new-conversation',
+  getLive: 'voice:get-live',
+  microphoneAudio: 'voice:microphone-audio',
+  chunkStarted: 'voice:chunk-started',
+  chunkEnded: 'voice:chunk-ended',
+  live: 'event:live',
+  play: 'event:play',
+  silence: 'event:silence',
+  duck: 'event:duck',
+  cue: 'event:cue',
   snapshotChanged: 'event:snapshot',
   telemetry: 'event:telemetry',
   activated: 'event:activated',
@@ -75,6 +122,26 @@ export interface JarvisApi {
   getMessages(conversationId: number): Promise<Message[]>
   deleteConversation(conversationId: number): Promise<void>
   clearHistory(): Promise<void>
+  /** Checks the key with the AI service, then stores it encrypted. */
+  setApiKey(key: string): Promise<Result>
+  removeApiKey(): Promise<void>
+  /** Open the page for creating a key, in the person's own browser. */
+  openKeyPage(): Promise<void>
+  downloadVoice(): Promise<void>
+  /** Start listening now, without the wake word. */
+  talk(): Promise<void>
+  stopTalking(): Promise<void>
+  tryVoice(): Promise<void>
+  newConversation(): Promise<void>
+  getLive(): Promise<Live>
+  sendMicrophoneAudio(samples: Float32Array): void
+  chunkStarted(turn: number, index: number): void
+  chunkEnded(turn: number, index: number): void
+  onLive(listener: (live: Live) => void): Unsubscribe
+  onPlay(listener: (chunk: SpokenChunk) => void): Unsubscribe
+  onSilence(listener: () => void): Unsubscribe
+  onDuck(listener: (quiet: boolean) => void): Unsubscribe
+  onCue(listener: () => void): Unsubscribe
   onSnapshot(listener: (snapshot: Snapshot) => void): Unsubscribe
   onTelemetry(listener: (telemetry: Telemetry) => void): Unsubscribe
   onActivated(listener: () => void): Unsubscribe

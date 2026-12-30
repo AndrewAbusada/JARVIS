@@ -8,7 +8,7 @@ export type Activity = (typeof ACTIVITIES)[number]
 
 export interface AssistantError {
   /** Which part failed, so that the same part can clear its own error. */
-  source: 'shortcut' | 'storage' | 'microphone' | 'audio-output'
+  source: 'shortcut' | 'storage' | 'microphone' | 'audio-output' | 'voice' | 'ai'
   message: string
 }
 

@@ -6,7 +6,7 @@ JARVIS is two programs that talk through one narrow gate.
 
 | Part | Folder | Job |
 | --- | --- | --- |
-| Desktop side | `src/main` | Window, tray, shortcut, startup, saved data, permissions. Later: the AI connection, voice engines and computer control. |
+| Desktop side | `src/main` | Window, tray, shortcut, startup, saved data, permissions. The AI connection and voice engines. Later: computer control. |
 | Gate | `src/preload` | The short list of requests the interface may make. |
 | Interface | `src/renderer` | Everything you see. It has no access to files, keys or Windows. |
 | Shared rules | `src/shared` | States, settings and shortcut rules used by both sides. |
@@ -23,23 +23,38 @@ The desktop side decides what state JARVIS is in. The interface and the tray ico
 | Core animation | Canvas, no 3D library | Small, and works without a powerful graphics card. |
 | Installer | electron-builder | Makes a normal Windows setup file. |
 
-Dependencies for Phase 1: electron, electron-vite, vite, react, zustand, lucide-react, two open fonts, electron-builder, vitest and Playwright. The app's own libraries are MIT or ISC licensed and the fonts are OFL.
+Main dependencies: electron, electron-vite, vite, react, zustand, lucide-react, two open fonts, electron-builder, vitest and Playwright. The interface libraries are MIT or ISC licensed and the fonts are OFL.
 
-## Planned for Phase 2, not built
+## Voice and AI
 
-These come from reading each project's documentation. Each needs a trial on Windows before it is adopted.
+```
+microphone -> interface -> ears  (wake word, speech to text)
+                             |
+                        conversation (src/main/voice/session.ts) <-> Claude
+                             |
+speaker   <- interface <- mouth (text to speech)
+```
 
-| Need | Candidate | Notes |
+"Ears" and "mouth" are separate programs, so heavy work can't freeze the window, and JARVIS can listen while it prepares speech.
+
+| Need | Choice | Why |
 | --- | --- | --- |
-| "Hey Jarvis" wake word | sherpa-onnx keyword spotting, or openWakeWord | Both run on the computer, with no upload. openWakeWord has a ready-made "hey jarvis" model, but its licence is non-commercial (CC BY-NC-SA 4.0). |
-| Speech to text and voice | sherpa-onnx, or a cloud voice service | Local is private. Cloud usually sounds more natural but costs money per use. |
-| Thinking | A streaming AI API | Called from the desktop side only. |
-| API key | Electron `safeStorage` | Encrypts with Windows' own per-user protection. The key never reaches the interface. |
+| Voice engine | sherpa-onnx-node 1.13.8 | One library for all three jobs, on Windows, offline. **Stay on 1.x for now:** in testing, 2.0.4 silently skipped numbers and names, including "Jarvis". |
+| Wake word | Zipformer keyword model (Apache 2.0) | Heard 19 of 20 synthetic "Hey Jarvis" clips, with no false alarms from 21 similar phrases. Real rooms will differ. |
+| Speech to text | Moonshine base, English (MIT) | About 0.4 seconds per sentence on a 4-core machine, and accurate in testing. |
+| Voice | Kokoro 82M (Apache 2.0) | Natural, and faster than real time without a graphics card. The smaller compressed version was slower than real time. |
+| AI | Claude, streamed | Starts speaking after the first sentence instead of waiting for the whole reply. |
+
+The 1.x voice library includes espeak-ng, which is under the GPL. That is fine for personal use. Check it before selling JARVIS or sharing it under other terms.
+
+Interruptions: the browser engine removes JARVIS's own voice from the microphone. Anything left over that matches what JARVIS is saying is ignored, so it does not interrupt itself.
 
 ## Safety rules in place now
 
 - The interface runs in a sandbox. It can't open web pages or new windows, or load outside scripts.
 - Only the microphone and speaker choice can be used. Camera, screen, location and the rest are refused.
+- The AI key is encrypted by Windows and never reaches the interface. The installed app sends it only to api.anthropic.com.
+- Voice files are checked against a known fingerprint before use.
 - Muting releases the microphone and refuses new requests for it until you unmute.
 - Every request through the gate is checked for who sent it and what it contains.
 - A damaged data file is moved aside, never deleted.

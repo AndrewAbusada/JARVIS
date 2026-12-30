@@ -1,5 +1,5 @@
-import { Mic, MicOff, X } from 'lucide-react'
-import { useEffect } from 'react'
+import { Mic, MicOff, Square, X } from 'lucide-react'
+import type { MicUse } from '@shared/api'
 import { shortcutKeys } from '@shared/shortcut'
 import { Core } from './components/Core'
 import { HistoryPanel } from './components/HistoryPanel'
@@ -7,40 +7,45 @@ import { LivePanel } from './components/LivePanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SystemReadout } from './components/SystemReadout'
 import { TitleBar } from './components/TitleBar'
-import { stopAudio } from './lib/audio'
 import { STATE_NAME } from './lib/labels'
 import { useStore } from './lib/store'
+
+const MIC_STATUS: Record<MicUse, string> = {
+  off: 'Microphone not in use',
+  'wake-word': 'Microphone waiting for “Hey Jarvis”',
+  conversation: 'Microphone on',
+  test: 'Microphone on for a test'
+}
 
 const PANELS = { live: LivePanel, history: HistoryPanel, settings: SettingsPanel }
 
 export function App(): React.JSX.Element | null {
   const { snapshot, view, preview, activations, setPreview } = useStore()
 
-  const micInUse = snapshot?.facts.activity === 'listening'
-  const muted = snapshot?.facts.muted ?? false
-  // Muting from the tray must also let go of the microphone here.
-  useEffect(() => {
-    if (muted && snapshot?.facts.activity !== 'speaking') stopAudio()
-  }, [muted, snapshot?.facts.activity])
-
   if (!snapshot) return null
-  const { facts, settings, shortcutActive } = snapshot
+  const { facts, settings, shortcutActive, micUse, voice, hasApiKey } = snapshot
+  const { muted } = facts
+  const ready = voice.engine === 'ready' && hasApiKey
   const state = preview ?? snapshot.state
   const Panel = PANELS[view]
 
   let detail: React.ReactNode
   if (preview) detail = 'Preview only'
   else if (facts.error) detail = facts.error.message
-  else if (micInUse) detail = 'Testing the microphone'
-  else if (facts.activity === 'speaking') detail = 'Playing a test sound'
+  else if (micUse === 'test') detail = 'Testing the microphone'
+  else if (facts.activity === 'listening') detail = 'Go ahead'
+  else if (facts.activity === 'thinking') detail = 'Working on it'
+  else if (facts.activity === 'speaking') detail = 'Talk over JARVIS to interrupt'
   else if (muted) detail = 'JARVIS cannot use the microphone'
-  else if (shortcutActive) {
+  else if (voice.engine === 'starting') detail = 'Waking up the voice engine'
+  else if (!ready) detail = 'Finish setting up to start talking'
+  else {
     detail = (
       <>
-        Open from anywhere with{' '}
-        {shortcutKeys(settings.shortcut).map((key) => (
-          <kbd key={key}>{key}</kbd>
-        ))}
+        {settings.wakeWord && 'Say “Hey Jarvis”'}
+        {settings.wakeWord && shortcutActive && ', or press '}
+        {!settings.wakeWord && (shortcutActive ? 'Press ' : 'Use the Talk button')}
+        {shortcutActive && shortcutKeys(settings.shortcut).map((key) => <kbd key={key}>{key}</kbd>)}
       </>
     )
   }
@@ -57,10 +62,20 @@ export function App(): React.JSX.Element | null {
               {STATE_NAME[state]}
             </p>
             <p className="state-detail">{detail}</p>
-            <p className="mic-status" data-use={muted ? 'muted' : micInUse ? 'on' : 'off'}>
-              {muted ? 'Microphone muted' : micInUse ? 'Microphone in use' : 'Microphone not in use'}
+            <p className="mic-status" data-use={muted ? 'muted' : micUse}>
+              {muted ? 'Microphone muted' : MIC_STATUS[micUse]}
             </p>
             <div className="status-actions">
+              {ready && !preview && facts.activity === 'idle' && !muted && (
+                <button className="mic primary" onClick={() => window.jarvis.talk()}>
+                  Talk
+                </button>
+              )}
+              {!preview && micUse !== 'test' && facts.activity !== 'idle' && (
+                <button className="mic primary" onClick={() => window.jarvis.stopTalking()}>
+                  <Square size={14} fill="currentColor" aria-hidden="true" /> Stop
+                </button>
+              )}
               <button className="mic" aria-pressed={muted} onClick={() => window.jarvis.setMuted(!muted)}>
                 {muted ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
                 {muted ? 'Unmute microphone' : 'Mute microphone'}

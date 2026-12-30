@@ -1,40 +1,24 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { Database } from '../../src/main/database'
+import { Jarvis } from './helpers'
 
-const SHOTS = 'test-results/screens'
-let data: string
+let jarvis: Jarvis
 let app: ElectronApplication
 let page: Page
 
-async function launch(...extra: string[]): Promise<void> {
-  const linux = process.platform === 'linux' ? ['--no-sandbox'] : []
-  app = await _electron.launch({
-    args: ['.', ...linux, '--use-fake-device-for-media-stream', ...extra],
-    env: { ...(process.env as Record<string, string>), JARVIS_USER_DATA: data }
-  })
-  page = await app.firstWindow()
-  await expect(page.getByRole('heading', { name: 'JARVIS' })).toBeVisible()
+async function launch(...args: string[]): Promise<void> {
+  await jarvis.launch({ args })
+  ;({ app, page } = jarvis)
 }
+const windowState = () => jarvis.windowState()
+const stateName = () => jarvis.state()
+const shot = (name: string) => jarvis.shot(name)
 
-const windowState = (): Promise<{ visible: boolean; onTop: boolean }> =>
-  app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0]!
-    return { visible: window.isVisible(), onTop: window.isAlwaysOnTop() }
-  })
-const stateName = () => page.locator('.state-name')
-const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` })
-
-test.beforeAll(() => mkdirSync(SHOTS, { recursive: true }))
 test.beforeEach(() => {
-  data = mkdtempSync(join(tmpdir(), 'jarvis-e2e-'))
+  jarvis = new Jarvis()
 })
-test.afterEach(async () => {
-  await app.close()
-  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-})
+test.afterEach(() => jarvis.finish())
 
 test('opens in standby with real readings, no invented content and no page errors', async () => {
   await launch()
@@ -43,7 +27,7 @@ test('opens in standby with real readings, no invented content and no page error
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
   await page.reload()
   await expect(stateName()).toHaveText('Standby')
-  await expect(page.getByText('Nothing said yet.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Set up JARVIS' })).toBeVisible()
   await expect(page.locator('.reading-value').first()).toHaveText(/^\d+%$/, { timeout: 10_000 })
   const total = await app.evaluate(() => process.getSystemMemoryInfo().total / 1024 ** 2)
   await expect(page.locator('.reading-detail').nth(1)).toContainText(`of ${total.toFixed(1)} GB`)
@@ -94,7 +78,7 @@ test('microphone test listens for real, and muting stops it', async () => {
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Test microphone' }).click()
   await expect(stateName()).toHaveText('Listening')
-  await expect(page.locator('.mic-status')).toHaveText('Microphone in use')
+  await expect(page.locator('.mic-status')).toHaveText('Microphone on for a test')
   await shot('mic-test')
   await page.getByRole('button', { name: 'Mute microphone', exact: true }).click()
   await expect(stateName()).toHaveText('Muted')
@@ -151,13 +135,13 @@ test('settings survive a restart', async () => {
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByLabel('Stay on top of other windows').check()
   await page.getByLabel('JARVIS volume').fill('35')
-  await expect(page.locator('output')).toHaveText('35%')
+  await expect(page.locator('output[for=volume]')).toHaveText('35%')
   await expect.poll(async () => (await windowState()).onTop).toBe(true)
   await app.close()
   await launch()
   expect((await windowState()).onTop).toBe(true)
   await page.getByRole('button', { name: 'Settings' }).click()
-  await expect(page.locator('output')).toHaveText('35%')
+  await expect(page.locator('output[for=volume]')).toHaveText('35%')
 })
 
 test('closing hides to the tray, and a second start brings the window back', async () => {
@@ -176,7 +160,7 @@ test('starts without a window when Windows launches it at sign-in', async () => 
 })
 
 test('shows, opens and deletes saved conversations', async () => {
-  const seed = new Database(join(data, 'jarvis.db'))
+  const seed = new Database(join(jarvis.data, 'jarvis.db'))
   const id = seed.startConversation('Test conversation')
   seed.addMessage(id, 'user', 'Test question')
   seed.addMessage(id, 'assistant', 'Test answer')

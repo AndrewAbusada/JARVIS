@@ -36,10 +36,20 @@ try {
   await startup.uncheck()
   assert.doesNotMatch(startupEntry(), /JARVIS\.exe/i)
 
+  // Fetch the real voice files the way a person does, then make the installed app speak.
+  await page.getByRole('button', { name: 'Download voice files' }).click()
+  await page.waitForFunction(async () => (await window.jarvis.getSnapshot()).voice.engine === 'ready', null, {
+    timeout: 300_000,
+    polling: 1000
+  })
+  await page.getByRole('button', { name: 'Play a sample' }).click()
+  await page.locator('.state-name', { hasText: 'Speaking' }).waitFor()
+  await page.locator('.state-name', { hasText: 'Standby' }).waitFor({ timeout: 40_000 })
+
   mkdirSync('test-results/screens', { recursive: true })
   await sleep(2500)
   await page.screenshot({ path: 'test-results/screens/windows-installed.png' })
-  console.log('Installed app works: window, shortcut and Start with Windows.')
+  console.log('Installed app works: window, shortcut, Start with Windows, voice download and speech.')
 } finally {
   app.kill()
 }

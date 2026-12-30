@@ -169,7 +169,7 @@ export class CoreEngine {
     this.ripplePhase = (this.ripplePhase + dt * 0.42 * motion) % 1
     this.pulse *= Math.exp(-dt * 2.2)
 
-    if (!readBands(this.bands)) {
+    if (this.simulateSound || !readBands(this.bands, this.state)) {
       for (let i = 0; i < BANDS; i++) {
         const wave = Math.sin(this.time * 5.1 + i * 0.7) * Math.sin(this.time * 2.3 + i * 0.23)
         const phrase = 0.55 + 0.45 * Math.sin(this.time * 1.7)

@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Message } from '@shared/api'
+import { useStore } from '../lib/store'
+import { SetupPanel } from './SetupPanel'
 
-export function MessageList({ messages }: { messages: Message[] }): React.JSX.Element {
+export function MessageList({
+  messages
+}: {
+  messages: (Pick<Message, 'role' | 'content'> & { id: number | string })[]
+}): React.JSX.Element {
   return (
     <ol className="messages">
       {messages.map((message) => (
@@ -14,24 +20,35 @@ export function MessageList({ messages }: { messages: Message[] }): React.JSX.El
   )
 }
 
-/** The conversation happening now. Phase 2 supplies the messages. */
+/** The conversation happening now. */
 export function LivePanel(): React.JSX.Element {
-  const [messages] = useState<Message[]>([])
+  const live = useStore((s) => s.live)
+  const ready = useStore((s) => s.snapshot?.voice.engine === 'ready' && s.snapshot.hasApiKey)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // Braces matter: this returns a promise, which React would mistake for a cleanup function.
     void end.current?.scrollIntoView({ block: 'end' })
-  }, [messages])
+  }, [live])
+
+  const isEmpty = live.messages.length === 0 && !live.hearing
   return (
     <section className="sheet-body" aria-labelledby="live-title">
-      <h2 id="live-title">Transcript</h2>
-      {messages.length === 0 ? (
-        <p className="empty">
-          Nothing said yet. JARVIS can’t hear or answer until voice is added in Phase 2. What you both say will then appear
-          here as you talk.
+      <div className="sheet-heading">
+        <h2 id="live-title">{ready ? 'Transcript' : 'Set up JARVIS'}</h2>
+        {live.messages.length > 0 && (
+          <button className="quiet" onClick={() => window.jarvis.newConversation()}>
+            New conversation
+          </button>
+        )}
+      </div>
+      {!ready && <SetupPanel />}
+      {ready && isEmpty && <p className="empty">Nothing said yet. What you both say appears here as you talk.</p>}
+      <MessageList messages={live.messages} />
+      {live.hearing && (
+        <p className="hearing">
+          <span>You</span>
+          {live.hearing}
         </p>
-      ) : (
-        <MessageList messages={messages} />
       )}
       <div ref={end} />
     </section>

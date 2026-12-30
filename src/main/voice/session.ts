@@ -1,0 +1,313 @@
+import type { Live, Message } from '@shared/api'
+import type { Activity, AssistantError } from '@shared/assistant'
+import type { EarsMode, FromEars } from './protocol'
+import { hasWords, isEcho, isGoodbye, SentenceSplitter, speakable, withoutWakePhrase } from './text'
+
+/** How long JARVIS waits for you to speak before going back to standby. */
+const LISTEN_MS = 8000
+/** After this long without talking, the next question starts a new conversation. */
+const CONVERSATION_MS = 10 * 60 * 1000
+/** How much of the conversation the AI sees. */
+const REMEMBERED_MESSAGES = 40
+
+export type Turn = Pick<Message, 'role' | 'content'>
+
+export interface SessionParts {
+  setEars(mode: EarsMode, keep: boolean): void
+  say(turn: number, index: number, text: string): void
+  /** Stop making and playing speech. */
+  silence(): void
+  /** Lower JARVIS's voice while checking whether someone is talking over it. */
+  duck(quiet: boolean): void
+  /** A short sound that says "I'm listening". */
+  cue(): void
+  reply(history: Turn[], signal: AbortSignal): AsyncIterable<string>
+  describeError(error: unknown): AssistantError
+  startConversation(title: string): number
+  saveMessage(conversationId: number, role: Message['role'], content: string): void
+  onActivity(activity: Activity): void
+  onError(error: AssistantError): void
+  onLive(live: Live): void
+}
+
+interface Reply {
+  turn: number
+  stop: AbortController
+  /** Pieces of the reply in the order they are spoken. */
+  pieces: string[]
+  started: number
+  ended: number
+  complete: boolean
+}
+
+/** Runs the conversation: waiting, listening, thinking, speaking, and being interrupted. */
+export class VoiceSession {
+  private phase: 'waiting' | 'listening' | 'replying' = 'waiting'
+  private hasMicrophone = false
+  private wakeWord = true
+  private timer: NodeJS.Timeout | null = null
+  private current: Reply | null = null
+  private turns = 0
+  private conversationId: number | null = null
+  private lastTalk = 0
+  private history: (Turn & { id: string })[] = []
+  private hearing = ''
+  private messages = 0
+
+  constructor(
+    private readonly parts: SessionParts,
+    private readonly now = Date.now
+  ) {}
+
+  /** Called when the microphone becomes available or goes away, and when the wake word is switched. */
+  configure(hasMicrophone: boolean, wakeWord: boolean): void {
+    if (hasMicrophone === this.hasMicrophone && wakeWord === this.wakeWord) return
+    const regained = hasMicrophone && !this.hasMicrophone
+    this.hasMicrophone = hasMicrophone
+    this.wakeWord = wakeWord
+    if (this.phase === 'replying') {
+      if (!hasMicrophone) this.parts.setEars('off', false)
+      else if (regained) this.parts.setEars('guard', false)
+    } else if (this.phase === 'waiting' || !hasMicrophone) {
+      this.wait()
+    }
+  }
+
+  get live(): Live {
+    return { messages: this.history, hearing: this.hearing }
+  }
+
+  /** Start listening because of the shortcut or the button. */
+  talk(): void {
+    if (!this.hasMicrophone) return
+    this.interrupt()
+    this.listen(false)
+    this.parts.cue()
+  }
+
+  /** Stop whatever is happening and go back to standby. */
+  stop(): void {
+    this.interrupt()
+    this.wait()
+  }
+
+  newConversation(): void {
+    this.stop()
+    this.conversationId = null
+    this.history = []
+    this.publish()
+  }
+
+  /** The conversation was deleted from history, so do not add to it. */
+  forget(conversationId: number | 'all'): void {
+    if (this.conversationId !== null && (conversationId === 'all' || conversationId === this.conversationId)) {
+      this.newConversation()
+    }
+  }
+
+  hear(event: FromEars): void {
+    if (!this.hasMicrophone) return
+    switch (event.type) {
+      case 'wake':
+        this.interrupt()
+        this.listen(true)
+        this.parts.cue()
+        break
+      case 'speech-started':
+        if (this.phase === 'listening') this.clearTimer()
+        break
+      case 'partial':
+        if (this.phase !== 'listening') break
+        this.clearTimer()
+        this.hearing = withoutWakePhrase(event.text)
+        this.publish()
+        break
+      case 'utterance':
+        if (this.phase === 'listening') this.heard(event.text)
+        break
+      case 'interruption':
+        this.consider(event.text, event.finished)
+        break
+    }
+  }
+
+  chunkStarted(turn: number, index: number): void {
+    if (this.current?.turn !== turn) return
+    this.current.started = Math.max(this.current.started, index + 1)
+    this.parts.onActivity('speaking')
+  }
+
+  chunkEnded(turn: number, index: number): void {
+    if (this.current?.turn !== turn) return
+    this.current.ended = Math.max(this.current.ended, index + 1)
+    this.finishIfDone(this.current)
+  }
+
+  private heard(text: string): void {
+    this.hearing = ''
+    const words = withoutWakePhrase(text)
+    const request = words.charAt(0).toUpperCase() + words.slice(1)
+    if (!hasWords(request)) {
+      // Only the wake phrase, or a noise. Keep waiting for the question.
+      this.listen(false)
+    } else if (isGoodbye(request)) {
+      this.wait()
+    } else {
+      void this.answer(request)
+    }
+    this.publish()
+  }
+
+  /** Decide whether a sound during a reply is a person, or JARVIS's own voice coming back. */
+  private consider(text: string, finished: boolean): void {
+    if (this.phase !== 'replying' || !this.current) return
+    const spoken = this.current.pieces.slice(0, this.current.started + 1).join(' ')
+    if (!hasWords(text) || isEcho(text, spoken)) {
+      this.parts.duck(!finished && hasWords(text))
+      return
+    }
+    this.interrupt()
+    if (finished) {
+      this.phase = 'listening'
+      this.heard(text)
+    } else {
+      this.listen(true)
+      this.clearTimer()
+      this.hearing = withoutWakePhrase(text)
+      this.publish()
+    }
+  }
+
+  private listen(keepSound: boolean): void {
+    if (!this.hasMicrophone) return this.wait()
+    this.phase = 'listening'
+    this.parts.setEars('listen', keepSound)
+    this.parts.onActivity('listening')
+    this.clearTimer()
+    this.timer = setTimeout(() => this.wait(), LISTEN_MS)
+  }
+
+  private wait(): void {
+    this.clearTimer()
+    this.phase = 'waiting'
+    this.hearing = ''
+    this.parts.setEars(this.hasMicrophone && this.wakeWord ? 'wake' : 'off', false)
+    this.parts.onActivity('idle')
+    this.publish()
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+  }
+
+  private async answer(request: string): Promise<void> {
+    this.clearTimer()
+    this.phase = 'replying'
+    if (this.conversationId !== null && this.now() - this.lastTalk > CONVERSATION_MS) {
+      this.conversationId = null
+      this.history = []
+    }
+    this.conversationId ??= this.parts.startConversation(titleFrom(request))
+    this.lastTalk = this.now()
+    this.add('user', request)
+    this.parts.saveMessage(this.conversationId, 'user', request)
+    this.parts.setEars(this.hasMicrophone ? 'guard' : 'off', false)
+    this.parts.onActivity('thinking')
+
+    const reply: Reply = {
+      turn: ++this.turns,
+      stop: new AbortController(),
+      pieces: [],
+      started: 0,
+      ended: 0,
+      complete: false
+    }
+    this.current = reply
+    const past = this.history.slice(-REMEMBERED_MESSAGES)
+    // A conversation sent to the AI has to begin with something the person said.
+    while (past[0]?.role === 'assistant') past.shift()
+    const splitter = new SentenceSplitter()
+    const speak = (pieces: string[]): void => {
+      for (const piece of pieces) {
+        const words = speakable(piece)
+        const index = reply.pieces.length
+        // Joined to the piece before, so that nothing is lost from the saved text.
+        if (!hasWords(words) && index > 0) reply.pieces[index - 1] += piece
+        else if (hasWords(words)) {
+          reply.pieces.push(piece)
+          this.parts.say(reply.turn, index, words)
+        }
+      }
+    }
+
+    try {
+      let shown: { content: string } | null = null
+      for await (const text of this.parts.reply(past.map(({ role, content }) => ({ role, content })), reply.stop.signal)) {
+        if (this.current !== reply) return
+        shown ??= this.add('assistant', '')
+        shown.content += text
+        this.publish()
+        speak(splitter.push(text))
+      }
+      if (this.current !== reply) return
+      speak(splitter.flush())
+      if (reply.pieces.length === 0) throw new Error('The AI sent an empty reply.')
+      reply.complete = true
+      this.finishIfDone(reply)
+    } catch (error) {
+      if (this.current !== reply) return
+      this.interrupt()
+      this.wait()
+      this.parts.onError(this.parts.describeError(error))
+    }
+  }
+
+  private finishIfDone(reply: Reply): void {
+    if (!reply.complete || reply.ended < reply.pieces.length) return
+    this.current = null
+    this.keepReply(reply.pieces.join(''))
+    this.listen(false)
+  }
+
+  /** Stop a reply part way. Only what was actually spoken is kept. */
+  private interrupt(): void {
+    const reply = this.current
+    if (!reply) return
+    this.current = null
+    reply.stop.abort()
+    this.parts.silence()
+    this.parts.duck(false)
+    const spoken = reply.pieces.slice(0, reply.started).join('')
+    const last = this.history.at(-1)
+    if (last?.role !== 'assistant') return
+    if (spoken.trim()) this.keepReply(spoken)
+    else this.history = this.history.slice(0, -1)
+    this.publish()
+  }
+
+  private keepReply(text: string): void {
+    const content = text.trim()
+    const last = this.history.at(-1)
+    if (last?.role === 'assistant') last.content = content
+    this.lastTalk = this.now()
+    if (this.conversationId !== null) this.parts.saveMessage(this.conversationId, 'assistant', content)
+    this.publish()
+  }
+
+  private add(role: Message['role'], content: string): { content: string } {
+    const message = { id: `live-${++this.messages}`, role, content }
+    this.history = [...this.history, message]
+    this.publish()
+    return message
+  }
+
+  private publish(): void {
+    this.parts.onLive(this.live)
+  }
+}
+
+function titleFrom(request: string): string {
+  const title = request.replace(/\s+/g, ' ')
+  return title.length <= 60 ? title : `${title.slice(0, 57).trimEnd()}...`
+}

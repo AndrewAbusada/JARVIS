@@ -1,10 +1,11 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { ASSISTANT_STATES } from '@shared/assistant'
-import type { EditableSettings } from '@shared/settings'
+import { MODELS, VOICES, type EditableSettings } from '@shared/settings'
 import { shortcutKeys, toAccelerator } from '@shared/shortcut'
-import { describeAudioError, playTestSound, startMicrophone, stopAudio } from '../lib/audio'
+import { speaker } from '../lib/audio'
 import { STATE_NAME } from '../lib/labels'
 import { useStore } from '../lib/store'
+import { ApiKeyForm, VoiceDownload } from './SetupPanel'
 
 function Toggle(props: {
   label: string
@@ -138,40 +139,31 @@ export function SettingsPanel(): React.JSX.Element | null {
   // Leaving Settings always lets go of the microphone.
   useEffect(
     () => () => {
-      stopAudio()
+      speaker.silence()
       void window.jarvis.setActivity('idle')
     },
     []
   )
 
   if (!snapshot) return null
-  const { settings, facts, startup, shortcutActive, version } = snapshot
+  const { settings, facts, startup, shortcutActive, version, voice, hasApiKey, micUse } = snapshot
   const update = (patch: Partial<EditableSettings>): void => void window.jarvis.updateSettings(patch)
-  const testing = facts.activity === 'listening'
+  const testing = micUse === 'test'
 
   async function toggleMicTest(): Promise<void> {
     setPreview(null)
-    if (testing) {
-      stopAudio()
-      return window.jarvis.setActivity('idle')
-    }
-    try {
-      await startMicrophone(settings.inputDeviceId)
-      await window.jarvis.clearError()
-      await window.jarvis.setActivity('listening')
-    } catch (error) {
-      await window.jarvis.reportError({ source: 'microphone', message: describeAudioError(error) })
-    }
+    await window.jarvis.clearError()
+    await window.jarvis.setActivity(testing ? 'idle' : 'listening')
   }
 
   async function testSpeaker(): Promise<void> {
     setPreview(null)
     await window.jarvis.setActivity('speaking')
     try {
-      await playTestSound(settings.outputDeviceId, settings.outputVolume)
+      await speaker.chime()
       await window.jarvis.setActivity('idle')
     } catch {
-      stopAudio()
+      speaker.silence()
       await window.jarvis.reportError({
         source: 'audio-output',
         message: 'The speaker could not play. Choose another one in Settings.'
@@ -211,15 +203,93 @@ export function SettingsPanel(): React.JSX.Element | null {
         />
       </Group>
 
+      <Group title="Intelligence">
+        <div className="stacked">
+          <span>Claude API key</span>
+          {hasApiKey ? (
+            <div className="saved-key">
+              <p className="note">Saved, and encrypted by Windows.</p>
+              <button className="button" onClick={() => window.jarvis.removeApiKey()}>
+                Remove key
+              </button>
+            </div>
+          ) : (
+            <ApiKeyForm />
+          )}
+        </div>
+        <div className="row">
+          <label htmlFor="model">AI model</label>
+          <select id="model" value={settings.model} onChange={(event) => update({ model: event.target.value })}>
+            {MODELS.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.name}: {model.note}
+              </option>
+            ))}
+          </select>
+        </div>
+      </Group>
+
+      <Group title="Voice">
+        {voice.files !== 'ready' && (
+          <div className="stacked">
+            <span>Voice files</span>
+            <VoiceDownload />
+          </div>
+        )}
+        <Toggle
+          label="Listen for “Hey Jarvis”"
+          note="The microphone stays on, and sound never leaves this computer. When this is off, use the shortcut or the Talk button."
+          checked={settings.wakeWord}
+          onChange={(wakeWord) => update({ wakeWord })}
+        />
+        <Toggle
+          label="Show the window when called"
+          checked={settings.showOnWake}
+          onChange={(showOnWake) => update({ showOnWake })}
+        />
+        <div className="row">
+          <label htmlFor="voice">Voice</label>
+          <select id="voice" value={settings.voice} onChange={(event) => update({ voice: event.target.value })}>
+            {VOICES.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="row">
+          <label htmlFor="rate">Speaking speed</label>
+          <div className="volume">
+            <input
+              id="rate"
+              type="range"
+              min={75}
+              max={140}
+              step={5}
+              value={Math.round(settings.speechRate * 100)}
+              onChange={(event) => update({ speechRate: Number(event.target.value) / 100 })}
+            />
+            <output htmlFor="rate">{Math.round(settings.speechRate * 100)}%</output>
+          </div>
+        </div>
+        <div className="row">
+          <span>Hear this voice</span>
+          <button
+            className="button"
+            disabled={voice.engine !== 'ready' || facts.activity !== 'idle'}
+            onClick={() => window.jarvis.tryVoice()}
+          >
+            Play a sample
+          </button>
+        </div>
+      </Group>
+
       <Group title="Sound">
         <DeviceRow
           label="Microphone"
           value={settings.inputDeviceId}
           devices={inputs}
-          onChange={(inputDeviceId) => {
-            if (testing) void toggleMicTest()
-            update({ inputDeviceId })
-          }}
+          onChange={(inputDeviceId) => update({ inputDeviceId })}
         />
         <div className="row">
           <div>
@@ -230,7 +300,7 @@ export function SettingsPanel(): React.JSX.Element | null {
                 : 'Speak and watch the core move. Nothing is recorded or sent.'}
             </p>
           </div>
-          <button className="button" disabled={facts.muted || facts.activity === 'speaking'} onClick={toggleMicTest}>
+          <button className="button" disabled={facts.muted || (facts.activity !== 'idle' && !testing)} onClick={toggleMicTest}>
             {testing ? 'Stop test' : 'Test microphone'}
           </button>
         </div>
@@ -287,7 +357,8 @@ export function SettingsPanel(): React.JSX.Element | null {
         </div>
       </Group>
 
-      <p className="note">JARVIS {version}, Phase 1. Settings and history stay on this computer.</p>
+      <p className="note">JARVIS {version}. Settings, history and sound stay on this computer. The words of a conversation go to Claude, made by
+        Anthropic, to get an answer.</p>
     </section>
   )
 }

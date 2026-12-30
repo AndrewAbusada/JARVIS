@@ -9,6 +9,7 @@ files:
   - package.json
 asarUnpack:
   - resources/**
+  - node_modules/sherpa-onnx-*/**
 win:
   target:
     - target: nsis

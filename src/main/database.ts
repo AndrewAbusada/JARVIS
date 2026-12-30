@@ -27,6 +27,12 @@ const MIGRATIONS = [
   ) STRICT;
 
   CREATE INDEX messages_by_conversation ON messages(conversation_id, id);
+  `,
+  `
+  CREATE TABLE secrets (
+    name TEXT PRIMARY KEY,
+    encrypted BLOB NOT NULL
+  ) STRICT;
   `
 ]
 
@@ -72,6 +78,22 @@ export class Database {
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value'
     )
     for (const [key, value] of Object.entries(patch)) save.run(key, JSON.stringify(value))
+  }
+
+  /** Only ever holds values that Windows has already encrypted. */
+  saveSecret(name: string, encrypted: Uint8Array): void {
+    this.db
+      .prepare('INSERT INTO secrets (name, encrypted) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET encrypted = excluded.encrypted')
+      .run(name, encrypted)
+  }
+
+  loadSecret(name: string): Uint8Array | null {
+    const row = this.db.prepare('SELECT encrypted FROM secrets WHERE name = ?').get(name)
+    return (row?.['encrypted'] as Uint8Array | undefined) ?? null
+  }
+
+  deleteSecret(name: string): void {
+    this.db.prepare('DELETE FROM secrets WHERE name = ?').run(name)
   }
 
   startConversation(title: string, now = Date.now()): number {

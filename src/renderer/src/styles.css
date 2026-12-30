@@ -237,11 +237,15 @@ main {
   border: 1.5px solid currentColor;
 }
 
-.mic-status[data-use='on'] {
+.mic-status[data-use='wake-word'],
+.mic-status[data-use='conversation'],
+.mic-status[data-use='test'] {
   color: var(--cyan);
 }
 
-.mic-status[data-use='on']::before {
+.mic-status[data-use='wake-word']::before,
+.mic-status[data-use='conversation']::before,
+.mic-status[data-use='test']::before {
   background: currentColor;
   box-shadow: 0 0 10px currentColor;
 }
@@ -407,6 +411,107 @@ main {
 .conversations span {
   font-size: 12.5px;
   color: var(--muted-text);
+}
+
+.sheet-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sheet-heading .quiet {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.hearing {
+  color: var(--muted-text);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.hearing span {
+  display: block;
+  font: 500 13px/1.4 var(--display);
+}
+
+/* Setup */
+.setup {
+  display: grid;
+  gap: 26px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.setup h3 {
+  font: 500 16px/1.4 var(--display);
+  color: var(--cyan);
+}
+
+.setup-step {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.key-form {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.key-form input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--deep);
+}
+
+.key-form .button {
+  justify-self: start;
+}
+
+.problem {
+  color: var(--red);
+}
+
+.saved-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+progress {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: 0;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress::-webkit-progress-value {
+  background: var(--cyan);
+}
+
+.mic.primary {
+  padding: 0 22px;
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+
+.mic.primary:hover {
+  background: #4b8eff;
 }
 
 /* Settings */

@@ -1,17 +1,26 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, Notification } from 'electron'
-import { CHANNELS, type Result, type Snapshot, type View } from '@shared/api'
-import { ACTIVITIES, applyFacts, deriveState, type AssistantError, type AssistantFacts } from '@shared/assistant'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, Notification, safeStorage, shell } from 'electron'
+import { CHANNELS, type MicUse, type Result, type Snapshot, type View } from '@shared/api'
+import { applyFacts, deriveState, type AssistantError, type AssistantFacts } from '@shared/assistant'
 import { cleanSettings, type Settings } from '@shared/settings'
 import { isValidAccelerator, shortcutKeys } from '@shared/shortcut'
+import { checkKey, describeAiError, streamReply } from './ai'
 import { openDatabase, type Database } from './database'
 import { TelemetryMonitor } from './telemetry'
 import { JarvisTray } from './tray'
+import { VoiceService } from './voice/service'
+import { VoiceSession } from './voice/session'
 import { createWindow, guardPermissions } from './window'
 
 /** Passed by Windows when it starts JARVIS at sign-in, so no window appears. */
 const HIDDEN_FLAG = '--hidden'
-const ERROR_SOURCES: readonly AssistantError['source'][] = ['shortcut', 'storage', 'microphone', 'audio-output']
+const ERROR_SOURCES: readonly AssistantError['source'][] = ['microphone', 'audio-output']
+/** The secret's name in saved data. */
+const API_KEY = 'anthropic-api-key'
+/** Marks speech from the voice preview in Settings, which is not part of a conversation. */
+const TRY_VOICE = -1
+/** Lets the tests stand in for the AI service. Ignored in the installed app, so a key can't be sent elsewhere. */
+const AI_ADDRESS = app.isPackaged ? undefined : process.env['JARVIS_AI_URL']
 
 // Lets the tests use a throwaway folder instead of real saved data.
 if (process.env['JARVIS_USER_DATA']) app.setPath('userData', process.env['JARVIS_USER_DATA'])
@@ -29,6 +38,12 @@ let tray: JarvisTray | null = null
 let shortcutActive = false
 let quitting = false
 let trayNoticeShown = false
+let voice: VoiceService
+let session: VoiceSession
+let apiKey: string | null = null
+/** A microphone or speaker test in Settings, which pauses the conversation. */
+let testing: 'listening' | 'speaking' | null = null
+let microphoneFailed = false
 
 const telemetry = new TelemetryMonitor((data) => send(CHANNELS.telemetry, data))
 
@@ -41,6 +56,21 @@ function startupStatus(): Snapshot['startup'] {
   return { supported, enabled: supported && app.getLoginItemSettings({ args: [HIDDEN_FLAG] }).openAtLogin }
 }
 
+const canConverse = (): boolean => voice.status.engine === 'ready' && apiKey !== null
+
+function micUse(): MicUse {
+  if (facts.muted || microphoneFailed) return 'off'
+  if (testing) return testing === 'listening' ? 'test' : 'off'
+  if (!canConverse()) return 'off'
+  if (facts.activity !== 'idle') return 'conversation'
+  return settings.wakeWord ? 'wake-word' : 'off'
+}
+
+/** Tell the conversation whether it may use the microphone. */
+function syncSession(): void {
+  session.configure(canConverse() && !facts.muted && !testing && !microphoneFailed, settings.wakeWord)
+}
+
 function snapshot(): Snapshot {
   return {
     version: app.getVersion(),
@@ -48,6 +78,9 @@ function snapshot(): Snapshot {
     facts,
     state: deriveState(facts),
     shortcutActive,
+    voice: voice.status,
+    hasApiKey: apiKey !== null,
+    micUse: micUse(),
     startup: startupStatus()
   }
 }
@@ -69,7 +102,10 @@ function saveSettings(patch: Partial<Settings>): void {
 
 function setMuted(muted: boolean): void {
   saveSettings({ muted })
+  if (muted) testing = testing === 'listening' ? null : testing
+  else microphoneFailed = false
   change({ muted })
+  syncSession()
 }
 
 function showWindow(): void {
@@ -83,6 +119,108 @@ function showWindow(): void {
 function activate(): void {
   showWindow()
   send(CHANNELS.activated)
+  talk()
+}
+
+function talk(): void {
+  if (testing) return
+  microphoneFailed = false
+  syncSession()
+  session.talk()
+}
+
+/** Bring the window into view without taking the keyboard away from what the person is doing. */
+function revealWindow(): void {
+  if (!settings.showOnWake || !window || window.isDestroyed()) return
+  if (window.isMinimized()) window.restore()
+  if (!window.isVisible()) window.showInactive()
+}
+
+async function setApiKey(input: unknown): Promise<Result> {
+  const key = typeof input === 'string' ? input.trim() : ''
+  if (!/^sk-ant-[\w-]{10,}$/.test(key)) return { ok: false, error: 'That is not a Claude API key. It should start with sk-ant-' }
+  try {
+    await checkKey(key, settings.model, AI_ADDRESS)
+  } catch (error) {
+    return { ok: false, error: describeAiError(error).message }
+  }
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+    return { ok: false, error: 'This computer cannot store the key securely, so it was not saved.' }
+  }
+  database.saveSecret(API_KEY, await safeStorage.encryptStringAsync(key))
+  apiKey = key
+  if (facts.error?.source === 'ai') change({ error: null })
+  syncSession()
+  publish()
+  return { ok: true }
+}
+
+async function loadApiKey(): Promise<void> {
+  const encrypted = database.loadSecret(API_KEY)
+  if (!encrypted) return
+  try {
+    apiKey = (await safeStorage.decryptStringAsync(Buffer.from(encrypted))).result
+  } catch (error) {
+    console.error('The saved key could not be read', error)
+    change({ error: { source: 'ai', message: 'Windows could not unlock the saved AI key. Add it again in Settings.' } })
+  }
+  syncSession()
+  publish()
+}
+
+function createVoice(): void {
+  const folder = process.env['JARVIS_VOICE_DIR'] ?? join(app.getPath('userData'), 'voice')
+  // Electron's own fetch follows the Windows proxy settings.
+  const fetcher = ((url: string) => net.fetch(url)) as typeof fetch
+  voice = new VoiceService(folder, fetcher, {
+    onStatus: () => {
+      syncSession()
+      publish()
+    },
+    onEars: (event) => {
+      if (event.type === 'wake') revealWindow()
+      session.hear(event)
+    },
+    onSpeech: ({ turn, index, samples, sampleRate }) => send(CHANNELS.play, { turn, index, samples, sampleRate }),
+    onFailure: (message) => change({ activity: 'idle', error: { source: 'voice', message } })
+  })
+  session = new VoiceSession({
+    setEars: (mode, keep) => voice.setMode(mode, keep),
+    say: (turn, index, text) => voice.say(turn, index, text, settings),
+    silence: () => {
+      voice.cancelSpeech()
+      send(CHANNELS.silence)
+    },
+    duck: (quiet) => send(CHANNELS.duck, quiet),
+    cue: () => send(CHANNELS.cue),
+    reply: (history, signal) =>
+      streamReply({ apiKey: apiKey ?? '', model: settings.model, baseURL: AI_ADDRESS, history, signal }),
+    describeError: (error) => {
+      console.error('The AI request failed', error)
+      return describeAiError(error)
+    },
+    startConversation: (title) => database.startConversation(title),
+    saveMessage: (id, role, content) => database.addMessage(id, role, content),
+    onActivity: (activity) => {
+      if (testing) return
+      // Trying again is how a person answers an error, so it goes away by itself.
+      const stale = activity === 'listening' && ['ai', 'voice', 'microphone'].includes(facts.error?.source ?? '')
+      if (activity !== facts.activity || stale) change({ activity, ...(stale ? { error: null } : {}) })
+    },
+    onError: (error) => change({ error }),
+    onLive: (live) => send(CHANNELS.live, live)
+  })
+}
+
+function setTest(activity: unknown): void {
+  if (activity !== 'idle' && activity !== 'listening' && activity !== 'speaking') return
+  if (activity === 'listening') microphoneFailed = false
+  if (activity !== 'idle') session.stop()
+  const wasTesting = testing !== null
+  testing = activity === 'idle' ? null : activity
+  // Ending a test that is not running must not cut a real conversation short.
+  if (testing || wasTesting) change({ activity })
+  syncSession()
 }
 
 function navigate(view: View): void {
@@ -134,18 +272,27 @@ function openWindow(): void {
   })
   created.webContents.on('render-process-gone', () => {
     if (quitting) return
-    // Whatever was using the microphone went away with the page.
-    change({ activity: 'idle' })
+    // Whatever was using the microphone or speaker went away with the page.
+    testing = null
+    session.stop()
     created.webContents.reload()
+  })
+}
+
+const isOurPage = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
+  event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame
+
+/** Receive one-way messages from our own window only. */
+function listen<Args extends unknown[]>(channel: string, listener: (...args: Args) => void): void {
+  ipcMain.on(channel, (event, ...args) => {
+    if (isOurPage(event)) listener(...(args as Args))
   })
 }
 
 /** Register a handler that answers our own window only. */
 function handle<Args extends unknown[]>(channel: string, handler: (...args: Args) => unknown): void {
   ipcMain.handle(channel, (event, ...args) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
-      throw new Error('Refused: unknown sender.')
-    }
+    if (!isOurPage(event)) throw new Error('Refused: unknown sender.')
     return handler(...(args as Args))
   })
 }
@@ -156,25 +303,65 @@ function registerHandlers(): void {
     const { muted: _muted, shortcut: _shortcut, ...patch } = cleanSettings(input)
     saveSettings(patch)
     if (patch.alwaysOnTop !== undefined) window?.setAlwaysOnTop(patch.alwaysOnTop)
+    if (patch.inputDeviceId !== undefined) microphoneFailed = false
+    syncSession()
     publish()
   })
   handle(CHANNELS.setShortcut, (accelerator: string) => setShortcut(accelerator))
   handle(CHANNELS.setLaunchAtStartup, (enabled: unknown) => setLaunchAtStartup(enabled === true))
   handle(CHANNELS.setMuted, (muted: unknown) => setMuted(muted === true))
-  handle(CHANNELS.setActivity, (activity: AssistantFacts['activity']) => {
-    if (ACTIVITIES.includes(activity)) change({ activity })
-  })
+  handle(CHANNELS.setActivity, setTest)
   handle(CHANNELS.reportError, (error: AssistantError) => {
     if (!ERROR_SOURCES.includes(error?.source)) return
+    testing = null
+    if (error.source === 'microphone') microphoneFailed = true
+    session.stop()
+    syncSession()
     change({ activity: 'idle', error: { source: error.source, message: String(error.message).slice(0, 300) } })
   })
-  handle(CHANNELS.clearError, () => change({ error: null }))
+  handle(CHANNELS.clearError, () => {
+    microphoneFailed = false
+    change({ error: null })
+    syncSession()
+  })
+  handle(CHANNELS.setApiKey, setApiKey)
+  handle(CHANNELS.removeApiKey, () => {
+    session.stop()
+    database.deleteSecret(API_KEY)
+    apiKey = null
+    syncSession()
+    publish()
+  })
+  handle(CHANNELS.openKeyPage, () => shell.openExternal('https://platform.claude.com/settings/keys'))
+  handle(CHANNELS.downloadVoice, () => voice.download())
+  handle(CHANNELS.talk, talk)
+  handle(CHANNELS.stopTalking, () => session.stop())
+  handle(CHANNELS.newConversation, () => session.newConversation())
+  handle(CHANNELS.getLive, () => session.live)
+  handle(CHANNELS.tryVoice, () => {
+    if (testing || voice.status.engine !== 'ready') return
+    setTest('speaking')
+    voice.say(TRY_VOICE, 0, 'Good to see you. This is how I will sound.', settings)
+  })
+  listen(CHANNELS.microphoneAudio, (samples: unknown) => {
+    if (samples instanceof Float32Array && samples.length <= 4096 && !testing) voice.hear(samples)
+  })
+  listen(CHANNELS.chunkStarted, (turn: number, index: number) => session.chunkStarted(turn, index))
+  listen(CHANNELS.chunkEnded, (turn: number, index: number) => {
+    if (turn === TRY_VOICE) setTest('idle')
+    else session.chunkEnded(turn, index)
+  })
   handle(CHANNELS.listConversations, () => database.listConversations())
   handle(CHANNELS.getMessages, (id: unknown) => (Number.isInteger(id) ? database.getMessages(id as number) : []))
   handle(CHANNELS.deleteConversation, (id: unknown) => {
-    if (Number.isInteger(id)) database.deleteConversation(id as number)
+    if (!Number.isInteger(id)) return
+    session.forget(id as number)
+    database.deleteConversation(id as number)
   })
-  handle(CHANNELS.clearHistory, () => database.clearHistory())
+  handle(CHANNELS.clearHistory, () => {
+    session.forget('all')
+    database.clearHistory()
+  })
 }
 
 function start(): void {
@@ -204,6 +391,7 @@ function start(): void {
     }
   }
 
+  createVoice()
   registerHandlers()
   guardPermissions(() => window, () => facts.muted)
   openWindow()
@@ -217,6 +405,8 @@ function start(): void {
     }
   )
   publish()
+  voice.start()
+  void loadApiKey()
   if (!process.argv.includes(HIDDEN_FLAG)) window?.once('ready-to-show', showWindow)
 }
 
@@ -229,6 +419,7 @@ if (app.requestSingleInstanceLock()) {
     globalShortcut.unregisterAll()
     telemetry.stop()
     tray?.destroy()
+    voice?.close()
     database?.close()
   })
   // JARVIS lives in the tray, so having no windows is normal.

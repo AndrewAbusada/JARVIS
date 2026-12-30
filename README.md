@@ -2,20 +2,27 @@
 
 A personal AI desktop assistant for Windows 11.
 
-**Phase 1 is built: the desktop app and its interface.** JARVIS can't hear you, talk to you or control your computer yet. Those come in later phases; see [the plan](docs/PLAN.md).
+**Phases 1 and 2 are built.** You can say "Hey Jarvis", ask something, and hear an answer. JARVIS can't remember things between conversations or control your computer yet. Those come in later phases; see [the plan](docs/PLAN.md).
 
 ## What works today
 
-- A desktop window with an animated core and six states: Standby, Listening, Thinking, Speaking, Muted and Error.
-- Runs in the system tray (the icons next to the clock) after you close the window.
-- A keyboard shortcut that opens JARVIS from any program: Ctrl + Alt + J. You can change it.
-- An option to start with Windows.
-- A microphone mute that blocks the microphone inside JARVIS and is remembered after a restart.
-- Microphone and speaker choice, volume, and a real test for each.
-- Live processor, memory and storage readings from your computer.
-- Settings and conversation history saved on your computer. History stays empty until Phase 2.
+- Say "Hey Jarvis" and ask a question. JARVIS answers out loud, then listens for a follow-up without the wake phrase.
+- Talk over JARVIS to interrupt. Say "stop" or "that's all" to end the conversation.
+- What you both say appears live, and is saved in History on your computer.
+- The microphone status is always on screen, and Mute cuts the microphone off.
+- Runs in the system tray, opens with Ctrl + Alt + J, and can start with Windows.
+- Five British voices, speaking speed, volume, and microphone and speaker choice.
 
-Listening shows for real during a microphone test, and Speaking during the speaker test. Until Phase 2, Thinking can only be seen with the preview buttons in Settings.
+## What leaves your computer
+
+Sound never does. The wake word, speech recognition and JARVIS's voice all run on your computer. The **words** of a conversation are sent to Claude, made by Anthropic, to get an answer. Your key is encrypted by Windows.
+
+## Set it up
+
+JARVIS shows these two steps the first time it opens:
+
+1. **Voice:** click **Download voice files** (about 620 MB, once).
+2. **Intelligence:** click **Get a key**, sign in, add a payment method, create a key and paste it into JARVIS. Paste it only there, never in a chat or in this repository. This account is separate from a Claude subscription and charges for use.
 
 ## Install it on Windows 11
 

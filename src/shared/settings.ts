@@ -10,7 +10,29 @@ export interface Settings {
   /** 0 to 1. */
   outputVolume: number
   reducedMotion: boolean
+  /** Listen for "Hey Jarvis" whenever the microphone is not muted. */
+  wakeWord: boolean
+  showOnWake: boolean
+  model: string
+  voice: string
+  /** 1 is normal speed. */
+  speechRate: number
 }
+
+export const MODELS = [
+  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', note: 'Smartest' },
+  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', note: 'Half the price of Opus' },
+  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Cheapest' }
+] as const
+
+/** British voices, by their number in the voice file. */
+export const VOICES = [
+  { id: 'george', name: 'George', speaker: 26 },
+  { id: 'daniel', name: 'Daniel', speaker: 24 },
+  { id: 'lewis', name: 'Lewis', speaker: 27 },
+  { id: 'emma', name: 'Emma', speaker: 21 },
+  { id: 'isabella', name: 'Isabella', speaker: 22 }
+] as const
 
 export const DEFAULT_SETTINGS: Settings = {
   muted: false,
@@ -20,8 +42,16 @@ export const DEFAULT_SETTINGS: Settings = {
   inputDeviceId: '',
   outputDeviceId: '',
   outputVolume: 0.8,
-  reducedMotion: false
+  reducedMotion: false,
+  wakeWord: true,
+  showOnWake: true,
+  model: MODELS[0].id,
+  voice: VOICES[0].id,
+  speechRate: 1
 }
+
+const RANGES: Partial<Record<keyof Settings, [number, number]>> = { outputVolume: [0, 1], speechRate: [0.75, 1.4] }
+const CHOICES: Partial<Record<keyof Settings, readonly { id: string }[]>> = { model: MODELS, voice: VOICES }
 
 /** Settings the interface may change directly. Mute and the shortcut have their own calls. */
 export type EditableSettings = Omit<Settings, 'muted' | 'shortcut'>
@@ -30,12 +60,16 @@ export type EditableSettings = Omit<Settings, 'muted' | 'shortcut'>
 export function cleanSettings(input: unknown): Partial<Settings> {
   if (typeof input !== 'object' || input === null) return {}
   const clean: Record<string, unknown> = {}
-  for (const [key, fallback] of Object.entries(DEFAULT_SETTINGS)) {
+  for (const [name, fallback] of Object.entries(DEFAULT_SETTINGS)) {
+    const key = name as keyof Settings
     if (!Object.hasOwn(input, key)) continue
     const value = (input as Record<string, unknown>)[key]
     if (typeof value !== typeof fallback) continue
     if (typeof value === 'number') {
-      if (Number.isFinite(value)) clean[key] = Math.min(1, Math.max(0, value))
+      const [low, high] = RANGES[key]!
+      if (Number.isFinite(value)) clean[key] = Math.min(high, Math.max(low, value))
+    } else if (CHOICES[key]) {
+      if (CHOICES[key].some((choice) => choice.id === value)) clean[key] = value
     } else if (typeof value !== 'string' || value.length <= 512) {
       clean[key] = value
     }

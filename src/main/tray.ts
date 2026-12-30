@@ -10,7 +10,7 @@ export interface TrayActions {
 
 const STATE_LABEL: Record<AssistantState, string> = {
   standby: 'Standing by',
-  listening: 'Microphone in use',
+  listening: 'Listening',
   thinking: 'Thinking',
   speaking: 'Speaking',
   muted: 'Microphone muted',
