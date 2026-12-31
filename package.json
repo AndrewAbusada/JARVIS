@@ -1,7 +1,7 @@
 {
   "name": "jarvis",
   "productName": "JARVIS",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Personal AI desktop assistant for Windows 11",
   "author": "Andrew Abusada",
@@ -41,5 +41,15 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
     "sherpa-onnx-node": "1.13.8"
+  },
+  "overrides": {
+    "tar": "8.2.3",
+    "app-builder-lib": {
+      "semver": "7.8.6",
+      "minimatch": "11.0.31"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.31"
+    }
   }
 }

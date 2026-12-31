@@ -1,11 +1,11 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { ASSISTANT_STATES } from '@shared/assistant'
-import { MODELS, VOICES, type EditableSettings } from '@shared/settings'
+import { AI_SERVICES, serviceFor, VOICES, type EditableSettings } from '@shared/settings'
 import { shortcutKeys, toAccelerator } from '@shared/shortcut'
 import { speaker } from '../lib/audio'
 import { STATE_NAME } from '../lib/labels'
 import { useStore } from '../lib/store'
-import { ApiKeyForm, VoiceDownload } from './SetupPanel'
+import { ApiKeyForm, ModelRow, VoiceDownload } from './SetupPanel'
 
 function Toggle(props: {
   label: string
@@ -149,6 +149,7 @@ export function SettingsPanel(): React.JSX.Element | null {
   const { settings, facts, startup, shortcutActive, version, voice, hasApiKey, micUse } = snapshot
   const update = (patch: Partial<EditableSettings>): void => void window.jarvis.updateSettings(patch)
   const testing = micUse === 'test'
+  const service = serviceFor(settings.model)
 
   async function toggleMicTest(): Promise<void> {
     setPreview(null)
@@ -204,8 +205,9 @@ export function SettingsPanel(): React.JSX.Element | null {
       </Group>
 
       <Group title="Intelligence">
+        <ModelRow model={settings.model} />
         <div className="stacked">
-          <span>Claude API key</span>
+          <span>{AI_SERVICES[service].name} API key</span>
           {hasApiKey ? (
             <div className="saved-key">
               <p className="note">Saved, and encrypted by Windows.</p>
@@ -214,18 +216,8 @@ export function SettingsPanel(): React.JSX.Element | null {
               </button>
             </div>
           ) : (
-            <ApiKeyForm />
+            <ApiKeyForm key={service} service={service} />
           )}
-        </div>
-        <div className="row">
-          <label htmlFor="model">AI model</label>
-          <select id="model" value={settings.model} onChange={(event) => update({ model: event.target.value })}>
-            {MODELS.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.name}: {model.note}
-              </option>
-            ))}
-          </select>
         </div>
       </Group>
 
@@ -357,8 +349,8 @@ export function SettingsPanel(): React.JSX.Element | null {
         </div>
       </Group>
 
-      <p className="note">JARVIS {version}. Settings, history and sound stay on this computer. The words of a conversation go to Claude, made by
-        Anthropic, to get an answer.</p>
+      <p className="note">JARVIS {version}. Settings, history and sound stay on this computer. The words of a conversation go to{' '}
+        {AI_SERVICES[service].name}, made by {AI_SERVICES[service].company}, to get an answer.</p>
     </section>
   )
 }

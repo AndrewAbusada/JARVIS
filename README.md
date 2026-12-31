@@ -15,14 +15,18 @@ A personal AI desktop assistant for Windows 11.
 
 ## What leaves your computer
 
-Sound never does. The wake word, speech recognition and JARVIS's voice all run on your computer. The **words** of a conversation are sent to Claude, made by Anthropic, to get an answer. Your key is encrypted by Windows.
+Sound never does. The wake word, speech recognition and JARVIS's voice all run on your computer. The **words** of a conversation are sent to the AI you choose, to get an answer: Gemini, made by Google, or Claude, made by Anthropic. On Gemini's free plan, Google may use those words to improve its products and people there may read them, so don't say anything private. Your keys are encrypted by Windows.
 
 ## Set it up
 
 JARVIS shows these two steps the first time it opens:
 
 1. **Voice:** click **Download voice files** (about 620 MB, once).
-2. **Intelligence:** click **Get a key**, sign in, add a payment method, create a key and paste it into JARVIS. Paste it only there, never in a chat or in this repository. This account is separate from a Claude subscription and charges for use.
+2. **Intelligence:** choose an AI model, click **Get a key**, sign in, create a key and paste it into JARVIS. Paste it only there, never in a chat or in this repository.
+   - **Gemini** is free within Google's daily limits, and you must be 18 or older. Don't turn on billing if you want it to stay free.
+   - **Claude** charges for use and needs credit on a Claude developer account, which is separate from a Claude subscription.
+
+You can save a key for each and switch between them in Settings at any time.
 
 ## Install it on Windows 11
 

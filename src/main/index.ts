@@ -2,9 +2,9 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, Notification, safeStorage, shell } from 'electron'
 import { CHANNELS, type MicUse, type Result, type Snapshot, type View } from '@shared/api'
 import { applyFacts, deriveState, type AssistantError, type AssistantFacts } from '@shared/assistant'
-import { cleanSettings, type Settings } from '@shared/settings'
+import { AI_SERVICES, cleanSettings, serviceFor, type AiService, type Settings } from '@shared/settings'
 import { isValidAccelerator, shortcutKeys } from '@shared/shortcut'
-import { checkKey, describeAiError, streamReply } from './ai'
+import { checkKey, describeAiError, looksLikeKey, streamReply } from './ai'
 import { openDatabase, type Database } from './database'
 import { TelemetryMonitor } from './telemetry'
 import { JarvisTray } from './tray'
@@ -15,8 +15,8 @@ import { createWindow, guardPermissions } from './window'
 /** Passed by Windows when it starts JARVIS at sign-in, so no window appears. */
 const HIDDEN_FLAG = '--hidden'
 const ERROR_SOURCES: readonly AssistantError['source'][] = ['microphone', 'audio-output']
-/** The secret's name in saved data. */
-const API_KEY = 'anthropic-api-key'
+/** Each secret's name in saved data. */
+const KEY_NAMES: Record<AiService, string> = { claude: 'anthropic-api-key', gemini: 'gemini-api-key' }
 /** Marks speech from the voice preview in Settings, which is not part of a conversation. */
 const TRY_VOICE = -1
 /** Lets the tests stand in for the AI service. Ignored in the installed app, so a key can't be sent elsewhere. */
@@ -40,7 +40,7 @@ let quitting = false
 let trayNoticeShown = false
 let voice: VoiceService
 let session: VoiceSession
-let apiKey: string | null = null
+const apiKeys: Partial<Record<AiService, string>> = {}
 /** A microphone or speaker test in Settings, which pauses the conversation. */
 let testing: 'listening' | 'speaking' | null = null
 let microphoneFailed = false
@@ -56,7 +56,10 @@ function startupStatus(): Snapshot['startup'] {
   return { supported, enabled: supported && app.getLoginItemSettings({ args: [HIDDEN_FLAG] }).openAtLogin }
 }
 
-const canConverse = (): boolean => voice.status.engine === 'ready' && apiKey !== null
+/** The key for whichever service the chosen model belongs to. */
+const currentKey = (): string | undefined => apiKeys[serviceFor(settings.model)]
+
+const canConverse = (): boolean => voice.status.engine === 'ready' && currentKey() !== undefined
 
 function micUse(): MicUse {
   if (facts.muted || microphoneFailed) return 'off'
@@ -79,7 +82,7 @@ function snapshot(): Snapshot {
     state: deriveState(facts),
     shortcutActive,
     voice: voice.status,
-    hasApiKey: apiKey !== null,
+    hasApiKey: currentKey() !== undefined,
     micUse: micUse(),
     startup: startupStatus()
   }
@@ -138,31 +141,37 @@ function revealWindow(): void {
 
 async function setApiKey(input: unknown): Promise<Result> {
   const key = typeof input === 'string' ? input.trim() : ''
-  if (!/^sk-ant-[\w-]{10,}$/.test(key)) return { ok: false, error: 'That is not a Claude API key. It should start with sk-ant-' }
+  // Held on to, because the choice of model could change while the key is being checked.
+  const { model } = settings
+  const service = serviceFor(model)
+  const { name, keyStart } = AI_SERVICES[service]
+  if (!looksLikeKey(service, key)) return { ok: false, error: `That is not a ${name} API key. It should start with ${keyStart}` }
   try {
-    await checkKey(key, settings.model, AI_ADDRESS)
+    await checkKey(key, model, AI_ADDRESS)
   } catch (error) {
     return { ok: false, error: describeAiError(error).message }
   }
   if (!(await safeStorage.isAsyncEncryptionAvailable())) {
     return { ok: false, error: 'This computer cannot store the key securely, so it was not saved.' }
   }
-  database.saveSecret(API_KEY, await safeStorage.encryptStringAsync(key))
-  apiKey = key
+  database.saveSecret(KEY_NAMES[service], await safeStorage.encryptStringAsync(key))
+  apiKeys[service] = key
   if (facts.error?.source === 'ai') change({ error: null })
   syncSession()
   publish()
   return { ok: true }
 }
 
-async function loadApiKey(): Promise<void> {
-  const encrypted = database.loadSecret(API_KEY)
+async function loadApiKey(service: AiService): Promise<void> {
+  const encrypted = database.loadSecret(KEY_NAMES[service])
   if (!encrypted) return
   try {
-    apiKey = (await safeStorage.decryptStringAsync(Buffer.from(encrypted))).result
+    apiKeys[service] = (await safeStorage.decryptStringAsync(Buffer.from(encrypted))).result
   } catch (error) {
     console.error('The saved key could not be read', error)
-    change({ error: { source: 'ai', message: 'Windows could not unlock the saved AI key. Add it again in Settings.' } })
+    if (service === serviceFor(settings.model)) {
+      change({ error: { source: 'ai', message: 'Windows could not unlock the saved AI key. Add it again in Settings.' } })
+    }
   }
   syncSession()
   publish()
@@ -194,7 +203,7 @@ function createVoice(): void {
     duck: (quiet) => send(CHANNELS.duck, quiet),
     cue: () => send(CHANNELS.cue),
     reply: (history, signal) =>
-      streamReply({ apiKey: apiKey ?? '', model: settings.model, baseURL: AI_ADDRESS, history, signal }),
+      streamReply({ apiKey: currentKey() ?? '', model: settings.model, baseURL: AI_ADDRESS, history, signal }),
     describeError: (error) => {
       console.error('The AI request failed', error)
       return describeAiError(error)
@@ -304,6 +313,8 @@ function registerHandlers(): void {
     saveSettings(patch)
     if (patch.alwaysOnTop !== undefined) window?.setAlwaysOnTop(patch.alwaysOnTop)
     if (patch.inputDeviceId !== undefined) microphoneFailed = false
+    // A problem with one AI says nothing about another.
+    if (patch.model !== undefined && facts.error?.source === 'ai') change({ error: null })
     syncSession()
     publish()
   })
@@ -327,12 +338,13 @@ function registerHandlers(): void {
   handle(CHANNELS.setApiKey, setApiKey)
   handle(CHANNELS.removeApiKey, () => {
     session.stop()
-    database.deleteSecret(API_KEY)
-    apiKey = null
+    const service = serviceFor(settings.model)
+    database.deleteSecret(KEY_NAMES[service])
+    delete apiKeys[service]
     syncSession()
     publish()
   })
-  handle(CHANNELS.openKeyPage, () => shell.openExternal('https://platform.claude.com/settings/keys'))
+  handle(CHANNELS.openKeyPage, () => shell.openExternal(AI_SERVICES[serviceFor(settings.model)].keyPage))
   handle(CHANNELS.downloadVoice, () => voice.download())
   handle(CHANNELS.talk, talk)
   handle(CHANNELS.stopTalking, () => session.stop())
@@ -406,7 +418,7 @@ function start(): void {
   )
   publish()
   voice.start()
-  void loadApiKey()
+  for (const service of Object.keys(KEY_NAMES) as AiService[]) void loadApiKey(service)
   if (!process.argv.includes(HIDDEN_FLAG)) window?.once('ready-to-show', showWindow)
 }
 

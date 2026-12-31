@@ -2,9 +2,8 @@ import type { Server } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { Jarvis, startFakeAi } from './helpers'
+import { CLAUDE_KEY, GEMINI_KEY, Jarvis, startFakeAi } from './helpers'
 
-const KEY = 'sk-ant-test-0123456789'
 let jarvis: Jarvis
 let server: Server | null
 
@@ -18,33 +17,59 @@ test.afterEach(async () => {
   server?.close()
 })
 
-async function saveKey(key: string): Promise<void> {
-  await jarvis.page.getByLabel('Claude API key').fill(key)
+async function saveKey(key: string, service = 'Gemini'): Promise<void> {
+  await jarvis.page.getByLabel(`${service} API key`).fill(key)
   await jarvis.page.getByRole('button', { name: 'Save key' }).click()
 }
 
-test('checks the AI key, and never stores or shows it in the open', async () => {
+const services = [
+  { name: 'Gemini', model: 'gemini-3.5-flash-lite', key: GEMINI_KEY, wrong: 'AIzaWrong0123456789', start: 'AIza or AQ.', secret: 'AQ.test' },
+  { name: 'Claude', model: 'claude-haiku-5-5', key: CLAUDE_KEY, wrong: 'sk-ant-wrong-0123456789', start: 'sk-ant-', secret: 'sk-ant' }
+]
+for (const { name, model, key, wrong, start, secret } of services) {
+  test(`checks the ${name} key, and never stores or shows it in the open`, async () => {
+    const ai = await startFakeAi([])
+    server = ai.server
+    await jarvis.launch({ ai: ai.url })
+    await jarvis.page.getByLabel('AI model').selectOption(model)
+    await jarvis.shot(`setup-${name.toLowerCase()}`)
+    await saveKey('hello', name)
+    await expect(jarvis.page.getByRole('alert')).toContainText(`should start with ${start}`)
+    await saveKey(wrong, name)
+    await expect(jarvis.page.getByRole('alert')).toContainText('was not accepted')
+    await saveKey(key, name)
+    await expect(jarvis.page.getByText(`Your ${name} API key is saved, and encrypted`)).toBeVisible()
+    expect(JSON.stringify(await jarvis.page.evaluate(() => window.jarvis.getSnapshot()))).not.toContain(secret)
+    const files = ['jarvis.db', 'jarvis.db-wal'].map((file) => readFileSync(join(jarvis.data, file), 'latin1')).join('')
+    expect(files).not.toContain(secret)
+    if (process.platform === 'win32') {
+      // Real Windows encryption: the key has to be readable again after a restart.
+      await jarvis.app.close()
+      await jarvis.launch({ ai: ai.url })
+      await expect(jarvis.page.getByText('is saved, and encrypted')).toBeVisible()
+    }
+    await jarvis.page.getByRole('button', { name: 'Settings' }).click()
+    await jarvis.page.getByRole('button', { name: 'Remove key' }).click()
+    await expect(jarvis.page.getByLabel(`${name} API key`)).toBeVisible()
+  })
+}
+
+test('keeps a key for each AI, so switching between them is one choice', async () => {
   const ai = await startFakeAi([])
   server = ai.server
   await jarvis.launch({ ai: ai.url })
-  await saveKey('hello')
-  await expect(jarvis.page.getByRole('alert')).toContainText('should start with sk-ant-')
-  await saveKey('sk-ant-wrong-0123456789')
-  await expect(jarvis.page.getByRole('alert')).toContainText('was not accepted')
-  await saveKey(KEY)
-  await expect(jarvis.page.getByText('is saved, and encrypted')).toBeVisible()
-  expect(JSON.stringify(await jarvis.page.evaluate(() => window.jarvis.getSnapshot()))).not.toContain('sk-ant')
-  const files = ['jarvis.db', 'jarvis.db-wal'].map((name) => readFileSync(join(jarvis.data, name), 'latin1')).join('')
-  expect(files).not.toContain('sk-ant')
-  if (process.platform === 'win32') {
-    // Real Windows encryption: the key has to be readable again after a restart.
-    await jarvis.app.close()
-    await jarvis.launch({ ai: ai.url })
-    await expect(jarvis.page.getByText('is saved, and encrypted')).toBeVisible()
-  }
-  await jarvis.page.getByRole('button', { name: 'Settings' }).click()
-  await jarvis.page.getByRole('button', { name: 'Remove key' }).click()
-  await expect(jarvis.page.getByLabel('Claude API key')).toBeVisible()
+  const { page } = jarvis
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByText('go to Gemini, made by Google')).toBeVisible()
+  await saveKey(GEMINI_KEY)
+  await expect(page.getByRole('button', { name: 'Remove key' })).toBeVisible()
+  await page.getByLabel('AI model').selectOption('claude-opus-5-6')
+  await expect(page.getByText('go to Claude, made by Anthropic')).toBeVisible()
+  await saveKey(CLAUDE_KEY, 'Claude')
+  await page.getByRole('button', { name: 'Remove key' }).click()
+  await expect(page.getByLabel('Claude API key')).toBeVisible()
+  await page.getByLabel('AI model').selectOption('gemini-4-hydrogen')
+  await expect(page.getByRole('button', { name: 'Remove key' })).toBeVisible()
 })
 
 test('hears "Hey Jarvis", answers aloud, listens again and saves the conversation', async () => {
@@ -53,13 +78,13 @@ test('hears "Hey Jarvis", answers aloud, listens again and saves the conversatio
   server = ai.server
   await jarvis.launch({ ai: ai.url, voice: true, hear: 'question.wav' })
   const { page } = jarvis
-  await saveKey(KEY)
+  await saveKey(GEMINI_KEY)
   await expect(page.locator('.mic-status')).toHaveText('Microphone waiting for “Hey Jarvis”', { timeout: 30_000 })
   await expect(jarvis.state()).toHaveText('Listening', { timeout: 15_000 })
   await expect(jarvis.state()).toHaveText('Speaking', { timeout: 30_000 })
   await jarvis.shot('conversation')
   expect(ai.asked).toHaveLength(1)
-  expect(ai.asked[0]!.model).toBe('claude-opus-5-6')
+  expect(ai.asked[0]!.model).toBe('gemini-3.5-flash-lite')
   expect(ai.asked[0]!.messages.at(-1)!.content.toLowerCase()).toContain('what is the capital of australia')
   await expect(page.locator('.messages li')).toHaveCount(2)
   await expect(jarvis.state()).toHaveText('Listening', { timeout: 20_000 })
@@ -75,9 +100,11 @@ test('stops talking when interrupted, and answers the new question', async () =>
   const ai = await startFakeAi([long.join(' '), 'Winter is cold there.'])
   server = ai.server
   await jarvis.launch({ ai: ai.url, voice: true, hear: 'interruption.wav' })
-  await saveKey(KEY)
+  await jarvis.page.getByLabel('AI model').selectOption('claude-opus-5-6')
+  await saveKey(CLAUDE_KEY, 'Claude')
   await expect(jarvis.state()).toHaveText('Speaking', { timeout: 50_000 })
   await expect.poll(() => ai.asked.length, { timeout: 30_000 }).toBe(2)
+  expect(ai.asked[0]!.model).toBe('claude-opus-5-6')
   const [question, partial, next] = ai.asked[1]!.messages
   expect(question!.content.toLowerCase()).toContain('capital of australia')
   // Only what was really said out loud is remembered.
@@ -93,7 +120,7 @@ test('the voice sample plays, and muting turns the wake word off', async () => {
   server = ai.server
   await jarvis.launch({ ai: ai.url, voice: true })
   const { page } = jarvis
-  await saveKey(KEY)
+  await saveKey(GEMINI_KEY)
   const status = page.locator('.mic-status')
   await expect(status).toHaveText('Microphone waiting for “Hey Jarvis”', { timeout: 30_000 })
   await page.getByRole('button', { name: 'Settings' }).click()

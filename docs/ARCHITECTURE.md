@@ -30,7 +30,7 @@ Main dependencies: electron, electron-vite, vite, react, zustand, lucide-react, 
 ```
 microphone -> interface -> ears  (wake word, speech to text)
                              |
-                        conversation (src/main/voice/session.ts) <-> Claude
+                        conversation (src/main/voice/session.ts) <-> Gemini or Claude (src/main/ai)
                              |
 speaker   <- interface <- mouth (text to speech)
 ```
@@ -43,7 +43,7 @@ speaker   <- interface <- mouth (text to speech)
 | Wake word | Zipformer keyword model (Apache 2.0) | Heard 19 of 20 synthetic "Hey Jarvis" clips, with no false alarms from 21 similar phrases. Real rooms will differ. |
 | Speech to text | Moonshine base, English (MIT) | About 0.4 seconds per sentence on a 4-core machine, and accurate in testing. |
 | Voice | Kokoro 82M (Apache 2.0) | Natural, and faster than real time without a graphics card. The smaller compressed version was slower than real time. |
-| AI | Claude, streamed | Starts speaking after the first sentence instead of waiting for the whole reply. |
+| AI | Gemini or Claude, streamed | Starts speaking after the first sentence instead of waiting for the whole reply. Gemini 3.5 Flash-Lite is the default because it is free and allows far more questions a day than Google's larger free models. Both services can use tools and read images, which later phases need. |
 
 The 1.x voice library includes espeak-ng, which is under the GPL. That is fine for personal use. Check it before selling JARVIS or sharing it under other terms.
 
@@ -53,7 +53,7 @@ Interruptions: the browser engine removes JARVIS's own voice from the microphone
 
 - The interface runs in a sandbox. It can't open web pages or new windows, or load outside scripts.
 - Only the microphone and speaker choice can be used. Camera, screen, location and the rest are refused.
-- The AI key is encrypted by Windows and never reaches the interface. The installed app sends it only to api.anthropic.com.
+- The AI key is encrypted by Windows and never reaches the interface. The installed app sends each key only to its own service, api.anthropic.com or generativelanguage.googleapis.com.
 - Voice files are checked against a known fingerprint before use.
 - Muting releases the microphone and refuses new requests for it until you unmute.
 - Every request through the gate is checked for who sent it and what it contains.

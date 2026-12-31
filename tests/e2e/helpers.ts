@@ -69,26 +69,51 @@ export interface AskedAi {
   messages: { role: string; content: string }[]
 }
 
-/** Stands in for the AI service. It speaks the same streaming format and records what it was asked. */
+export const CLAUDE_KEY = 'sk-ant-test-0123456789'
+export const GEMINI_KEY = 'AQ.test-0123456789'
+
+/** Stands in for both AI services. It speaks their streaming formats and records what it was asked. */
 export async function startFakeAi(replies: string[]): Promise<{ url: string; asked: AskedAi[]; server: Server }> {
   const asked: AskedAi[] = []
   const server = createServer(async (request, response) => {
-    if (request.headers.authorization !== 'Bearer sk-ant-test-0123456789') {
+    const gemini = request.url!.startsWith('/v1beta/')
+    const allowed = gemini
+      ? request.headers['x-goog-api-key'] === GEMINI_KEY
+      : request.headers.authorization === `Bearer ${CLAUDE_KEY}`
+    if (!allowed) {
       response.writeHead(401, { 'content-type': 'application/json' })
-      response.end('{"type":"error","error":{"type":"authentication_error","message":"invalid key"}}')
+      response.end(
+        gemini
+          ? '{"error":{"code":401,"message":"API key not valid.","status":"UNAUTHENTICATED"}}'
+          : '{"type":"error","error":{"type":"authentication_error","message":"invalid key"}}'
+      )
       return
     }
     if (request.method === 'GET') {
       response.writeHead(200, { 'content-type': 'application/json' })
-      response.end('{"type":"model","id":"claude-opus-5-6","display_name":"Claude","created_at":"2026-01-01T00:00:00Z"}')
+      response.end(
+        gemini
+          ? '{"name":"models/gemini-3.5-flash-lite"}'
+          : '{"type":"model","id":"claude-opus-5-6","display_name":"Claude","created_at":"2026-01-01T00:00:00Z"}'
+      )
       return
     }
     let body = ''
     for await (const chunk of request) body += chunk
-    const question = JSON.parse(body) as AskedAi
+    const question = gemini ? readGeminiQuestion(request.url!, body) : (JSON.parse(body) as AskedAi)
     asked.push(question)
-    const text = replies[asked.length - 1] ?? 'No more replies.'
+    const words = (replies[asked.length - 1] ?? 'No more replies.').split(/(?<= )/)
     response.writeHead(200, { 'content-type': 'text/event-stream' })
+    const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 15))
+    if (gemini) {
+      for (const [index, text] of words.entries()) {
+        const finish = index === words.length - 1 ? { finishReason: 'STOP' } : {}
+        response.write(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text }] }, ...finish }] })}\r\n\r\n`)
+        await pause()
+      }
+      response.end()
+      return
+    }
     const send = (type: string, data: object): boolean =>
       response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
     send('message_start', {
@@ -98,9 +123,9 @@ export async function startFakeAi(replies: string[]): Promise<{ url: string; ask
       }
     })
     send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
-    for (const word of text.split(/(?<= )/)) {
+    for (const word of words) {
       send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: word } })
-      await new Promise((done) => setTimeout(done, 15))
+      await pause()
     }
     send('content_block_stop', { index: 0 })
     send('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } })
@@ -109,4 +134,12 @@ export async function startFakeAi(replies: string[]): Promise<{ url: string; ask
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked, server }
+}
+
+function readGeminiQuestion(url: string, body: string): AskedAi {
+  const { contents } = JSON.parse(body) as { contents: { role: string; parts: { text: string }[] }[] }
+  return {
+    model: /models\/([^:]+):streamGenerateContent/.exec(url)![1]!,
+    messages: contents.map(({ role, parts }) => ({ role, content: parts.map((part) => part.text).join('') }))
+  }
 }

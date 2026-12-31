@@ -10,7 +10,7 @@ export interface Snapshot {
   shortcutActive: boolean
   /** Unsupported when running from source, because Windows would start the wrong program. */
   voice: VoiceStatus
-  /** The key itself never leaves the desktop side. */
+  /** Whether the chosen model's service has a key. The key itself never leaves the desktop side. */
   hasApiKey: boolean
   micUse: MicUse
   startup: { supported: boolean; enabled: boolean }
@@ -122,7 +122,7 @@ export interface JarvisApi {
   getMessages(conversationId: number): Promise<Message[]>
   deleteConversation(conversationId: number): Promise<void>
   clearHistory(): Promise<void>
-  /** Checks the key with the AI service, then stores it encrypted. */
+  /** Checks the key with the chosen model's service, then stores it encrypted. */
   setApiKey(key: string): Promise<Result>
   removeApiKey(): Promise<void>
   /** Open the page for creating a key, in the person's own browser. */

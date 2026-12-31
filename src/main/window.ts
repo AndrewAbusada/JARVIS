@@ -22,6 +22,8 @@ export function createWindow(options: { alwaysOnTop: boolean; icon: string }): B
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // Otherwise the browser engine may download a dictionary from Google.
+      spellcheck: false,
       // JARVIS has to be able to speak without the window being clicked first.
       autoplayPolicy: 'no-user-gesture-required'
     }

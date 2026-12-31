@@ -19,11 +19,22 @@ export interface Settings {
   speechRate: number
 }
 
+/** The companies whose AI can answer. Each has its own account and key. */
+export const AI_SERVICES = {
+  gemini: { name: 'Gemini', company: 'Google', keyStart: 'AIza or AQ.', keyPage: 'https://aistudio.google.com/apikey' },
+  claude: { name: 'Claude', company: 'Anthropic', keyStart: 'sk-ant-', keyPage: 'https://platform.claude.com/settings/keys' }
+} as const
+export type AiService = keyof typeof AI_SERVICES
+
 export const MODELS = [
-  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', note: 'Smartest' },
-  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', note: 'Half the price of Opus' },
-  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Cheapest' }
-] as const
+  { id: 'gemini-3.5-flash-lite', service: 'gemini', name: 'Gemini 3.5 Flash-Lite', note: 'Free, for everyday use' },
+  { id: 'gemini-4-hydrogen', service: 'gemini', name: 'Gemini 4 Hydrogen', note: 'Free and smarter, but few questions a day' },
+  { id: 'claude-opus-5-6', service: 'claude', name: 'Claude Opus 5.6', note: 'Paid, smartest' },
+  { id: 'claude-sonnet-5-6', service: 'claude', name: 'Claude Sonnet 5.6', note: 'Paid, half the price of Opus' },
+  { id: 'claude-haiku-5-5', service: 'claude', name: 'Claude Haiku 5.5', note: 'Paid, cheapest' }
+] as const satisfies readonly { id: string; service: AiService; name: string; note: string }[]
+
+export const serviceFor = (model: string): AiService => MODELS.find((option) => option.id === model)?.service ?? MODELS[0].service
 
 /** British voices, by their number in the voice file. */
 export const VOICES = [

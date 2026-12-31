@@ -708,3 +708,10 @@ select {
     transition: none !important;
   }
 }
+
+.stacked > select {
+  display: block;
+  width: 100%;
+  max-width: none;
+  margin-top: 8px;
+}

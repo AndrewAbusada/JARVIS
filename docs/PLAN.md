@@ -8,7 +8,7 @@ Window, tray, shortcut, startup option, settings, storage, animated core with si
 
 ## Phase 2: voice (built)
 
-Wake word, live speech to text, streamed answers from Claude, spoken replies, interruptions, follow-up questions within a conversation, saved history, and an encrypted key.
+Wake word, live speech to text, streamed answers from Gemini or Claude, spoken replies, interruptions, follow-up questions within a conversation, saved history, and an encrypted key.
 
 Not included: live information such as weather and news. JARVIS says so when asked.
 
