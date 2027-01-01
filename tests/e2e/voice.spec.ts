@@ -11,7 +11,9 @@ test.beforeEach(() => {
   jarvis = new Jarvis()
   server = null
 })
-test.afterEach(async () => {
+test.afterEach(async ({}, info) => {
+  // Shows up in the build log, which is all there is to go on when only the Windows machine fails.
+  if (info.status !== info.expectedStatus) console.log('The window showed:', await jarvis.page?.locator('main').innerText().catch(String))
   await jarvis.finish()
   server?.closeAllConnections()
   server?.close()
