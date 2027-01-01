@@ -115,6 +115,15 @@ export class VoiceSession {
     this.parts.cue()
   }
 
+  /** Say something nobody asked for, such as a reminder. False when JARVIS is busy, so try again later. */
+  announce(text: string): boolean {
+    if (this.phase !== 'waiting') return false
+    // A "yes" after this is about the reminder, not about an older question.
+    this.asked = null
+    void this.answer(null, text, 'Reminder')
+    return true
+  }
+
   /** Stop whatever is happening and go back to standby. */
   stop(): void {
     this.interrupt()
@@ -316,7 +325,7 @@ export class VoiceSession {
   }
 
   /** Answer with the AI, or with words that are already decided. */
-  private async answer(request: string | null, decided?: string | ((signal: AbortSignal) => Promise<string>)): Promise<void> {
+  private async answer(request: string | null, decided?: string | ((signal: AbortSignal) => Promise<string>), title = 'Approved on screen'): Promise<void> {
     this.clearTimer()
     this.phase = 'replying'
     if (this.conversationId !== null && this.now() - this.lastTalk > CONVERSATION_MS) {
@@ -324,7 +333,7 @@ export class VoiceSession {
       this.history = []
       this.suggestion = null
     }
-    this.conversationId ??= this.parts.startConversation(titleFrom(request ?? 'Approved on screen'))
+    this.conversationId ??= this.parts.startConversation(titleFrom(request ?? title))
     this.lastTalk = this.now()
     // A click has no words.
     if (request !== null) {

@@ -220,7 +220,8 @@ for (const { name, model, key } of services) {
     const [, look] = ai.asked
     expect(look!.messages).toEqual([{ role: 'user', content: 'What am I looking at?' }])
     expect(look!.tools).toBeUndefined()
-    const seen = await jarvis.app.evaluate(({ BrowserWindow, nativeImage, screen }, data) => {
+    const measure = (picture: string) =>
+      jarvis.app.evaluate(({ BrowserWindow, nativeImage, screen }, data) => {
       const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
       const { width, height } = image.getSize()
       const display = screen.getPrimaryDisplay().bounds
@@ -241,10 +242,37 @@ for (const { name, model, key } of services) {
         }
       }
       return { width, height, own, display, green, inside, insideGreen }
-    }, look!.image!)
+    }, picture)
+    const seen = await measure(look!.image!)
     console.log('The picture:', JSON.stringify(seen))
     expect(seen.width).toBeGreaterThan(600)
-    if (process.platform === 'win32') expect(seen.insideGreen / seen.inside).toBeGreaterThan(0.95)
-    else expect(seen.green).toBeGreaterThan(0)
+    if (process.platform === 'win32') {
+      expect(seen.insideGreen / seen.inside).toBeGreaterThan(0.95)
+      // An ordinary picture does show JARVIS there, so leaving it out is what made the difference, and it is back to normal.
+      await page.waitForTimeout(500)
+      const ordinary = await jarvis.app.evaluate(async ({ desktopCapturer, screen }) => {
+        const [source] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: screen.getPrimaryDisplay().size })
+        return source!.thumbnail.toJPEG(85).toString('base64')
+      })
+      const shown = await measure(ordinary)
+      console.log('An ordinary picture:', JSON.stringify(shown))
+      expect(shown.insideGreen / shown.inside).toBeLessThan(0.5)
+    } else expect(seen.green).toBeGreaterThan(0)
   })
 }
+
+test('sets a timer by voice, shows it, and says when time is up', async () => {
+  test.setTimeout(90_000)
+  const ai = await startFakeAi([[{ tool: 'set_reminder', input: { text: 'Check the oven', in_seconds: 14 } }]])
+  server = ai.server
+  await jarvis.launch({ ai: ai.url, voice: true, hear: 'question.wav' })
+  const { page } = jarvis
+  await saveKey(GEMINI_KEY)
+  const comingUp = page.getByRole('region', { name: 'Coming up' })
+  await expect(comingUp).toContainText('Check the oven', { timeout: 60_000 })
+  await expect(page.getByText("Okay, I'll remind you in 14 seconds.")).toBeVisible()
+  await jarvis.shot('reminder')
+  await expect(page.getByText('Reminder: Check the oven.')).toBeVisible({ timeout: 45_000 })
+  await expect(comingUp).toBeHidden()
+  await expect(jarvis.state()).toHaveText('Speaking', { timeout: 15_000 })
+})

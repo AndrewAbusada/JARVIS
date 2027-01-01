@@ -2,6 +2,7 @@ import { existsSync, renameSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import type { Conversation, Message } from '@shared/api'
 import type { LoggedAction, SavedCommand } from '@shared/actions'
+import type { Reminder } from '@shared/reminders'
 import type { Memory } from '@shared/memory'
 import { cleanSettings, DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 
@@ -63,6 +64,14 @@ const MIGRATIONS = [
   CREATE TABLE approved_apps (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL
+  ) STRICT;
+  `,
+  `
+  CREATE TABLE reminders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    repeat TEXT NOT NULL CHECK (repeat IN ('never', 'daily', 'weekdays', 'weekly'))
   ) STRICT;
   `
 ]
@@ -236,6 +245,24 @@ export class Database {
 
   clearActions(): void {
     this.db.exec('DELETE FROM actions')
+    this.eraseTraces()
+  }
+
+  /** Soonest first. */
+  listReminders(): Reminder[] {
+    return this.db.prepare('SELECT id, text, at, repeat FROM reminders ORDER BY at, id').all() as unknown as Reminder[]
+  }
+
+  addReminder({ text, at, repeat }: Omit<Reminder, 'id'>): void {
+    this.db.prepare('INSERT INTO reminders (text, at, repeat) VALUES (?, ?, ?)').run(text, Math.round(at), repeat)
+  }
+
+  moveReminder(id: number, at: number): void {
+    this.db.prepare('UPDATE reminders SET at = ? WHERE id = ?').run(at, id)
+  }
+
+  deleteReminder(id: number): void {
+    this.db.prepare('DELETE FROM reminders WHERE id = ?').run(id)
     this.eraseTraces()
   }
 

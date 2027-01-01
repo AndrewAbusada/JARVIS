@@ -276,6 +276,20 @@ describe('conversation', () => {
         yield { tool: 'open_app', input: { name: 'Spotify' } }
       }
     })
+    it('says a reminder when free, and a yes after it does not approve an older plan', async () => {
+      expect(session.announce('Reminder: Call Mom.')).toBe(true)
+      await settle()
+      expect(live.messages.at(-1)!.content).toBe('Reminder: Call Mom.')
+      expect(log).toContain('start:Reminder')
+      await say('Open Spotify')
+      expect(session.announce('Reminder: Stretch.')).toBe(false)
+      session.stop()
+      expect(live.plan).toEqual(plan)
+      expect(session.announce('Reminder: Stretch.')).toBe(true)
+      await settle()
+      await say('Yes.')
+      expect(acted().filter((entry) => entry.startsWith('do:'))).toEqual([])
+    })
     it('asks, then acts on a yes', async () => {
       await say('Open Spotify')
       expect(live.messages.at(-1)!.content).toBe('Should I open Spotify?')

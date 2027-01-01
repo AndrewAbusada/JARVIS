@@ -5,13 +5,16 @@ import { checkCommand, type PlanAnswer, type Power } from '@shared/actions'
 import { applyFacts, deriveState, type AssistantError, type AssistantFacts } from '@shared/assistant'
 import { checkMemory, MOST_MEMORIES, tidy, type Memory, type MemoryChange } from '@shared/memory'
 import { AI_SERVICES, cleanSettings, levelOf, serviceFor, type AiService, type Settings } from '@shared/settings'
+import { sayWhen } from '@shared/reminders'
 import { isValidAccelerator, shortcutKeys } from '@shared/shortcut'
-import { checkKey, describeAiError, describeScreen, looksLikeKey, streamReply, warmUp } from './ai'
+import { answerAbout, checkKey, describeAiError, looksLikeKey, streamReply, warmUp } from './ai'
 import { actionTools } from './ai/actions'
 import { Hands, controlData, realFolders } from './hands'
 import { Helper } from './hands/helper'
 import { openDatabase, type Database } from './database'
 import { TelemetryMonitor } from './telemetry'
+import { news, NoInfo, scores, weather } from './live-info'
+import { Reminders } from './reminders'
 import { aimAtScreen } from './screen'
 import { JarvisTray } from './tray'
 import { VoiceService } from './voice/service'
@@ -53,6 +56,9 @@ const apiKeys: Partial<Record<AiService, string>> = {}
 let testing: 'listening' | 'speaking' | null = null
 let microphoneFailed = false
 let hands: Hands
+let reminders: Reminders
+/** Reminders that are due and not said aloud yet. */
+let unsaid: string[] = []
 let possible: Power[] = []
 let onBattery = false
 /** The computer is asleep or just waking up. Sound devices are not ready yet. */
@@ -102,6 +108,7 @@ function snapshot(): Snapshot {
     memories,
     control: controlData(database),
     possible,
+    reminders: reminders.list(),
     savingBattery: savingBattery(),
     startup: startupStatus()
   }
@@ -206,6 +213,7 @@ function createVoice(): void {
     onStatus: () => {
       syncSession()
       publish()
+      speakUp()
     },
     onEars: (event) => {
       if (event.type === 'wake') {
@@ -235,7 +243,8 @@ function createVoice(): void {
         history,
         signal,
         memories: settings.useMemory ? memories : null,
-        actions: actionTools(hands.powers, database.listCommands())
+        actions: actionTools(hands.powers, database.listCommands()),
+        reminders: reminders.list()
       }),
     changeMemory,
     prepare: (requests, signal) => hands.prepare(requests, signal),
@@ -249,6 +258,8 @@ function createVoice(): void {
     startConversation: (title) => database.startConversation(title),
     saveMessage: (id, role, content) => database.addMessage(id, role, content),
     onActivity: (activity) => {
+      // After this turn has fully ended.
+      if (activity === 'idle') setTimeout(speakUp, 300)
       if (testing) return
       // Trying again is how a person answers an error, so it goes away by itself.
       const stale = activity === 'listening' && ['ai', 'voice', 'microphone'].includes(facts.error?.source ?? '')
@@ -265,7 +276,7 @@ async function createHands(): Promise<void> {
     : process.platform === 'win32'
       ? [resource('jarvis-hands.exe')]
       : null
-  possible = command ? ['apps', 'sites', 'files', 'input', 'screen', 'sound', 'commands'] : ['sites', 'files', 'screen']
+  possible = command ? ['apps', 'sites', 'files', 'input', 'screen', 'reminders', 'live', 'sound', 'commands'] : ['sites', 'files', 'screen', 'reminders', 'live']
   const names = { Desktop: 'desktop', Documents: 'documents', Downloads: 'downloads', Pictures: 'pictures', Music: 'music', Videos: 'videos' } as const
   const testFolders = app.isPackaged ? undefined : process.env['JARVIS_FOLDERS']
   hands = new Hands({
@@ -279,23 +290,66 @@ async function createHands(): Promise<void> {
       const picture = aimAtScreen(() => window)
       // Settled when the person is asked, so that the picture goes where the question said.
       const { model } = settings
-      const service = serviceFor(model)
       return {
-        company: AI_SERVICES[service].company,
-        look: async (question, signal) => {
-          try {
-            const image = await picture()
-            signal.throwIfAborted()
-            return await describeScreen({ apiKey: apiKeys[service] ?? '', model, baseURL: AI_ADDRESS, image, question, signal })
-          } catch (error) {
-            if (!signal.aborted) console.error('Looking at the screen failed', error)
-            throw new Error(describeAiError(error).message)
-          }
-        }
+        company: AI_SERVICES[serviceFor(model)].company,
+        look: (question, signal) => answerWith(model, question, signal, async () => ({ image: await picture() }))
       }
     },
+    reminders,
+    lookUp: (what, { about, league }, question, signal) =>
+      answerWith(settings.model, question, signal, async () => {
+        // Electron's own fetch follows the Windows proxy settings.
+        const fetcher = (url: string, init: { signal: AbortSignal }): Promise<Response> => net.fetch(url, init)
+        if (what === 'weather') return { facts: await weather(fetcher, about, signal) }
+        return { facts: await (what === 'news' ? news(fetcher, about, signal) : scores(fetcher, league, about, signal)) }
+      }),
     changed: publish
   })
+}
+
+/** Get a picture or facts, and have the AI answer one question from them. Problems come back in words for the person. */
+async function answerWith(
+  model: string,
+  question: string,
+  signal: AbortSignal,
+  get: () => Promise<{ image: string } | { facts: string }>
+): Promise<string> {
+  try {
+    const source = await get()
+    signal.throwIfAborted()
+    return await answerAbout({ apiKey: apiKeys[serviceFor(model)] ?? '', model, baseURL: AI_ADDRESS, question, signal, ...source })
+  } catch (error) {
+    if (!signal.aborted) console.error('A question could not be answered', error)
+    throw error instanceof NoInfo ? error : new Error(describeAiError(error).message)
+  }
+}
+
+function createReminders(): void {
+  reminders = new Reminders(database, {
+    changed: publish,
+    due: (due) => {
+      for (const { text, at } of due) {
+        const late = Date.now() - at > 90_000
+        const words = text || 'Your timer is done'
+        unsaid.push(`${text ? 'Reminder' : 'Time is up'}${late ? `, from ${sayWhen(at, Date.now()).replace(/^on /, '')}` : ''}: ${words}.`)
+        if (!Notification.isSupported()) continue
+        const notification = new Notification({
+          title: text || 'Timer',
+          body: late ? `This was due ${sayWhen(at, Date.now())}.` : text ? 'Reminder from JARVIS' : 'Time is up.',
+          icon: resource('icon.png')
+        })
+        notification.on('click', showWindow)
+        notification.show()
+      }
+      speakUp()
+    }
+  })
+}
+
+/** Say reminders that are due, once JARVIS is free to talk. The notification has already appeared either way. */
+function speakUp(): void {
+  if (unsaid.length === 0 || testing || asleep || quitting || voice.status.engine !== 'ready') return
+  if (session.announce(unsaid.join(' '))) unsaid = []
 }
 
 /** Sound devices drop out when a laptop sleeps, so let go of the microphone and open it again afterwards. */
@@ -321,6 +375,8 @@ function watchPower(): void {
       if (facts.error?.source === 'microphone') change({ error: null })
       syncSession()
       publish()
+      reminders.check()
+      speakUp()
     }, 2000)
   )
 }
@@ -505,6 +561,9 @@ function registerHandlers(): void {
     database.forgetApp(String(id))
     publish()
   })
+  handle(CHANNELS.removeReminder, (id: unknown) => {
+    if (Number.isInteger(id)) reminders.remove(id as number)
+  })
   handle(CHANNELS.setApiKey, setApiKey)
   handle(CHANNELS.removeApiKey, () => {
     session.stop()
@@ -575,6 +634,7 @@ async function start(): Promise<void> {
   }
 
   stopDictionaryDownload()
+  createReminders()
   await createHands()
   createVoice()
   registerHandlers()
@@ -592,6 +652,7 @@ async function start(): Promise<void> {
   )
   publish()
   voice.start()
+  reminders.check()
   for (const service of Object.keys(KEY_NAMES) as AiService[]) void loadApiKey(service)
   if (!process.argv.includes(HIDDEN_FLAG)) window?.once('ready-to-show', showWindow)
 }

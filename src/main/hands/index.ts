@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ControlData, Level, Plan, PlanAnswer, Power } from '@shared/actions'
+import { MOST_REMINDERS, REPEATS, sayDuration, sayWhen, type Reminder } from '@shared/reminders'
 import type { ActionRequest } from '../ai/actions'
 import type { Database } from '../database'
 import { describeTidy, findFiles, FOLDERS, moveFiles, planTidy, undoMoves, whereIs, type FolderName, type Folders, type Move } from './files'
@@ -44,6 +45,9 @@ export interface HandsParts {
   openPath(path: string): Promise<string>
   /** Choose the screen the person is using now. What it returns takes one picture, has the AI answer, and throws a problem in words. */
   lookAtScreen(): { company: string; look(question: string, signal: AbortSignal): Promise<string> }
+  reminders: { list(): Reminder[]; add(reminder: Omit<Reminder, 'id'>): void; remove(id: number): void }
+  /** Look something up and have the AI answer from it. Throws a problem in words. */
+  lookUp(what: 'weather' | 'news' | 'scores', details: { about: string; league: string }, question: string, signal: AbortSignal): Promise<string>
   changed(): void
 }
 
@@ -98,7 +102,7 @@ export class Hands {
 
   /** The kinds of action the AI may ask for right now. */
   get powers(): Power[] {
-    const possible: Power[] = this.parts.helper ? ['apps', 'sites', 'files', 'input', 'screen', 'sound', 'commands'] : ['sites', 'files', 'screen']
+    const possible: Power[] = this.parts.helper ? ['apps', 'sites', 'files', 'input', 'screen', 'reminders', 'live', 'sound', 'commands'] : ['sites', 'files', 'screen', 'reminders', 'live']
     return possible.filter((power) => this.parts.level(power) !== 'off')
   }
 
@@ -179,7 +183,10 @@ export class Hands {
       }
     }
     this.parts.changed()
-    return said.length === 1 ? said[0]! : 'All done.'
+    if (said.length === 1) return said[0]!
+    // These are answers, which must not get lost.
+    const answers = said.filter((_, i) => ['screen', 'live', 'reminders'].includes(chosen[i]!.power))
+    return answers.length ? answers.join(' ') : 'All done.'
   }
 
   async undo(logId: number): Promise<string> {
@@ -283,6 +290,28 @@ export class Hands {
         // What is on screen after other steps can't be known when the person is asked.
         if (hasEarlierStep) throw new Refusal('Ask me to look once the screen shows what you mean.')
         return [await this.look(words(input['question'], 1000) || 'What is on my screen?')]
+      case 'get_weather':
+        need('live')
+        return [this.lookUp('weather', words(input['place']), '', words(input['question'], 1000))]
+      case 'get_news':
+        need('live')
+        return [this.lookUp('news', words(input['topic']), '', words(input['question'], 1000))]
+      case 'get_scores':
+        need('live')
+        return [this.lookUp('scores', words(input['team']), words(input['league']), words(input['question'], 1000))]
+      case 'set_reminder':
+        need('reminders')
+        return [this.remind(input)]
+      case 'cancel_reminder': {
+        need('reminders')
+        const reminder = this.parts.reminders.list().find(({ id }) => id === Number(input['number']))
+        if (!reminder) throw new Refusal("I couldn't find that reminder.")
+        const what = reminder.text ? 'that reminder' : 'the timer'
+        return [{
+          power: 'reminders', ask: `cancel ${what}`, text: `Cancel ${reminder.text ? `“${reminder.text}”` : 'a timer'}`,
+          run: async () => (this.parts.reminders.remove(reminder.id), { say: `Okay, I canceled ${what}.` })
+        }]
+      }
       case 'sound_or_lock':
         need('sound')
         return [this.sound(words(input['action']), Number(input['percent']))]
@@ -450,6 +479,49 @@ export class Hands {
     }
   }
 
+  private remind(input: Record<string, unknown>): Step {
+    const what = words(input['text'])
+    const now = Date.now()
+    const seconds = Number(input['in_seconds'])
+    const isSpan = Number.isFinite(seconds) && seconds > 0
+    const clock = words(input['at'])
+    const at = isSpan ? now + seconds * 1000 : /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?$/.test(clock) ? new Date(clock).getTime() : NaN
+    if (!Number.isFinite(at)) throw new Refusal('When should I remind you?')
+    if (at <= now) throw new Refusal('That time has already passed. When should I remind you?')
+    if (at > now + 2 * 366 * 24 * 60 * 60_000) throw new Refusal("That's too far away for me to keep track of.")
+    if (this.parts.reminders.list().length >= MOST_REMINDERS) throw new Refusal('You have as many reminders as I can keep. Cancel one first.')
+    const repeat = REPEATS.find((one) => one === input['repeat']) ?? 'never'
+    const when = { never: sayWhen(at, now), daily: `every day, starting ${sayWhen(at, now)}`, weekdays: `every weekday, starting ${sayWhen(at, now)}`, weekly: `every week, starting ${sayWhen(at, now)}` }[repeat]
+    const isTimer = !what && isSpan
+    const span = isSpan ? sayDuration(seconds) : ''
+    return {
+      power: 'reminders', ask: isTimer ? `set a timer for ${span}` : `remind you ${when}`,
+      text: isTimer ? `Set a timer for ${span}` : `Remind you: ${what || 'time is up'}`, detail: when,
+      run: async () => {
+        // A timer starts when it is set, not when it was asked for.
+        this.parts.reminders.add({ text: what, at: isSpan ? Date.now() + seconds * 1000 : at, repeat })
+        return { say: isTimer ? `Okay, ${span}, starting now.` : `Okay, I'll remind you ${isSpan && seconds < 3600 && repeat === 'never' ? `in ${span}` : when}.` }
+      }
+    }
+  }
+
+  private lookUp(what: 'weather' | 'news' | 'scores', about: string, league: string, question: string): Step {
+    return {
+      power: 'live', ask: `look up the ${what}`, text: `Look up the ${what}`, detail: [league, about].filter(Boolean).join(', '),
+      run: (signal) => this.reply(() => this.parts.lookUp(what, { about, league }, question || `What is the latest ${what}?`, signal), signal)
+    }
+  }
+
+  /** Say what the AI answers, or why it couldn't. */
+  private async reply(answer: () => Promise<string>, signal: AbortSignal): Promise<{ say: string; failed?: boolean }> {
+    try {
+      return { say: await answer() }
+    } catch (error) {
+      if (signal.aborted) throw new Problem('canceled')
+      return { say: error instanceof Error ? error.message : 'That did not work.', failed: true }
+    }
+  }
+
   private async look(question: string): Promise<Step> {
     await this.refuseSecrets()
     const { company, look } = this.parts.lookAtScreen()
@@ -459,12 +531,7 @@ export class Hands {
       run: async (signal) => {
         // One may have been opened since the question.
         await this.refuseSecrets()
-        try {
-          return { say: await look(question, signal), detail: question }
-        } catch (error) {
-          if (signal.aborted) throw new Problem('canceled')
-          return { say: error instanceof Error ? error.message : 'That did not work.', failed: true }
-        }
+        return { ...(await this.reply(() => look(question, signal), signal)), detail: question }
       }
     }
   }

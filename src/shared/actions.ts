@@ -7,6 +7,8 @@ export const POWERS = [
   { id: 'files', name: 'Files', note: 'Find, open, move and tidy files in your own folders. Moving always asks. JARVIS never deletes files.' },
   { id: 'input', name: 'Typing and clicking', note: 'In the window you were using. Always asks.' },
   { id: 'screen', name: 'Seeing your screen', note: 'One picture at a time goes to the AI, only after you say yes. Always asks.' },
+  { id: 'reminders', name: 'Reminders and timers', note: 'JARVIS has to be running, in the tray is fine, to tell you on time.' },
+  { id: 'live', name: 'Weather, news and scores', note: 'The place, topic or team you ask about goes to Open-Meteo, Google News or ESPN.' },
   { id: 'sound', name: 'Sound and lock', note: 'Volume, play, pause, skip, and locking the screen.' },
   { id: 'commands', name: 'Saved commands', note: 'Runs only commands you saved below. Always asks.' }
 ] as const

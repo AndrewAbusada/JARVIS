@@ -1,6 +1,7 @@
 import type { ControlData, Plan, PlanAnswer, Power } from './actions'
 import type { Activity, AssistantError, AssistantFacts, AssistantState } from './assistant'
 import type { Memory, MemoryChange } from './memory'
+import type { Reminder } from './reminders'
 import type { EditableSettings, Settings } from './settings'
 
 export interface Snapshot {
@@ -19,6 +20,8 @@ export interface Snapshot {
   control: ControlData
   /** What this computer lets JARVIS do at all. */
   possible: Power[]
+  /** Soonest first. */
+  reminders: Reminder[]
   /** Waiting for "Hey Jarvis" is paused to save the battery. */
   savingBattery: boolean
   startup: { supported: boolean; enabled: boolean }
@@ -108,6 +111,7 @@ export const CHANNELS = {
   addCommand: 'control:add-command',
   deleteCommand: 'control:delete-command',
   forgetApp: 'control:forget-app',
+  removeReminder: 'reminders:remove',
   setApiKey: 'ai:set-key',
   removeApiKey: 'ai:remove-key',
   openKeyPage: 'ai:open-key-page',
@@ -162,6 +166,7 @@ export interface JarvisApi {
   deleteCommand(id: number): Promise<void>
   /** Ask before opening this app again. */
   forgetApp(id: string): Promise<void>
+  removeReminder(id: number): Promise<void>
   /** Checks the key with the chosen model's service, then stores it encrypted. */
   setApiKey(key: string): Promise<Result>
   removeApiKey(): Promise<void>

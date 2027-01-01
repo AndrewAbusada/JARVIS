@@ -30,6 +30,7 @@ const api: JarvisApi = {
   clearActions: () => ipcRenderer.invoke(CHANNELS.clearActions),
   addCommand: (name, command) => ipcRenderer.invoke(CHANNELS.addCommand, name, command),
   deleteCommand: (id) => ipcRenderer.invoke(CHANNELS.deleteCommand, id),
+  removeReminder: (id) => ipcRenderer.invoke(CHANNELS.removeReminder, id),
   forgetApp: (id) => ipcRenderer.invoke(CHANNELS.forgetApp, id),
   setApiKey: (key) => ipcRenderer.invoke(CHANNELS.setApiKey, key),
   removeApiKey: () => ipcRenderer.invoke(CHANNELS.removeApiKey),

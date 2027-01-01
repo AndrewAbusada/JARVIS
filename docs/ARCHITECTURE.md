@@ -67,6 +67,12 @@ AI -> tool request -> checks and permission (src/main/hands) -> question -> yes 
 - Programs that control Windows or hold passwords always ask before opening, and JARVIS never types or clicks in them or in password boxes. Clicks that buy, delete, submit or confirm need a click, not a spoken yes.
 - Only documents are opened, never files that would run. Moves never overwrite. Nothing is deleted.
 
+## Live information and reminders
+
+- Google Search inside Gemini is not part of the free plan, so JARVIS looks things up itself (`src/main/live-info.ts`) and both AIs work the same way. Weather is from Open-Meteo (free for personal use), headlines from Google News, scores from ESPN. ESPN's feed has no official promise behind it and could change. The `live` job of the Windows build asks the real services.
+- Like a picture of the screen, what was looked up goes to the AI in a request without tools, so a headline can't make JARVIS do anything.
+- Reminders are kept in the database (`src/main/reminders.ts`). JARVIS waits until it is free to talk before saying one, and the notification appears right away.
+
 ## Safety rules in place now
 
 - The interface runs in a sandbox. It can't open web pages or new windows, or load outside scripts.

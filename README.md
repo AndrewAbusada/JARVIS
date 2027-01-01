@@ -13,6 +13,8 @@ A personal AI desktop assistant for Windows 11.
 - Ask JARVIS to open or close apps, open websites, find, open, move or tidy files, type, press keys, click buttons by name, change the volume, or lock the screen. It asks first: say yes or no, or click. Moved files can be put back.
 - The Control tab sets what JARVIS may do, lists everything it did, and holds your own saved commands.
 - Ask "What am I looking at?" or "What does this error mean?" JARVIS asks first, then sends one picture of that screen to the AI you chose and tells you. The picture is not kept on your computer. On Gemini's free plan, Google may use it and people there may see it, so close anything private first.
+- Say "Remind me at six to call Mom" or "Set a timer for ten minutes". Reminders can repeat daily, on weekdays or weekly. JARVIS says them aloud and shows a Windows notification. It has to be running, and the tray is enough. Anything missed is said at the next start.
+- Ask about the weather, the news, or scores. They come from Open-Meteo, Google News headlines and ESPN, for free and without an account.
 - JARVIS can't watch your screen, open and read your files, or delete files.
 - The microphone status is always on screen, and Mute cuts the microphone off.
 - Runs in the system tray, opens with Ctrl + Alt + J, and can start with Windows.

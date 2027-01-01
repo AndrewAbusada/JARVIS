@@ -1,5 +1,7 @@
+import { X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { Message } from '@shared/api'
+import { sayWhen, type Reminder } from '@shared/reminders'
 import { useStore } from '../lib/store'
 import { PlanCard } from './ControlPanel'
 import { MemoryCard } from './MemoryPanel'
@@ -22,10 +24,31 @@ export function MessageList({
   )
 }
 
+/** Reminders and timers that are still to come. */
+function ComingUp({ reminders }: { reminders: Reminder[] }): React.JSX.Element {
+  return (
+    <section className="coming-up" aria-labelledby="coming-up-title">
+      <h3 id="coming-up-title">Coming up</h3>
+      <ul className="chips">
+        {reminders.map(({ id, text, at, repeat }) => (
+          <li key={id}>
+            {text || 'Timer'}, {sayWhen(at, Date.now())}
+            {repeat !== 'never' && `, ${repeat}`}
+            <button aria-label={`Cancel: ${text || 'Timer'}`} title="Cancel" onClick={() => window.jarvis.removeReminder(id)}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** The conversation happening now. */
 export function LivePanel(): React.JSX.Element {
   const live = useStore((s) => s.live)
   const ready = useStore((s) => s.snapshot?.voice.engine === 'ready' && s.snapshot.hasApiKey)
+  const reminders = useStore((s) => s.snapshot?.reminders)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // Braces matter: this returns a promise, which React would mistake for a cleanup function.
@@ -43,6 +66,7 @@ export function LivePanel(): React.JSX.Element {
           </button>
         )}
       </div>
+      {reminders && reminders.length > 0 && <ComingUp reminders={reminders} />}
       {!ready && <SetupPanel />}
       {ready && isEmpty && <p className="empty">Nothing said yet. What you both say appears here as you talk.</p>}
       <MessageList messages={live.messages} />

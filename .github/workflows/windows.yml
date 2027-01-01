@@ -17,6 +17,21 @@ jobs:
       - run: node scripts/build-hands.mjs --with-test-window
       - run: node scripts/test-hands.mjs resources\jarvis-hands.exe
 
+  # Asks the real weather, news and score services. Separate, so that one of them being down does not hold up the installer.
+  live:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx vitest run tests/unit/live-info.test.ts
+        env:
+          JARVIS_LIVE: 1
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 35

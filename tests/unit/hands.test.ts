@@ -7,6 +7,7 @@ import { actionInstructions, actionTools } from '../../src/main/ai/actions'
 import { Database } from '../../src/main/database'
 import { Hands, type Prepared } from '../../src/main/hands'
 import { findFiles, planTidy, whereIs, wouldRun } from '../../src/main/hands/files'
+import { Reminders } from '../../src/main/reminders'
 import { Helper, Problem } from '../../src/main/hands/helper'
 import { isConsequential, isSensitive, matchApp, readKeys, readSite } from '../../src/main/hands/policy'
 import { pickedFrom } from '../../src/main/voice/text'
@@ -88,7 +89,7 @@ describe('hands', () => {
     root = mkdtempSync(join(tmpdir(), 'jarvis-hands-'))
     for (const name of ['Desktop', 'Documents', 'Downloads']) mkdirSync(inside(name))
     database = new Database(inside('jarvis.db'))
-    levels = { apps: 'ask', sites: 'ask', files: 'ask', input: 'ask', screen: 'ask', sound: 'allow', commands: 'ask' }
+    levels = { apps: 'ask', sites: 'ask', files: 'ask', input: 'ask', screen: 'ask', reminders: 'allow', live: 'allow', sound: 'allow', commands: 'ask' }
     asked = []
     opened = []
     answers = {
@@ -111,6 +112,11 @@ describe('hands', () => {
       level: (power) => levels[power],
       openSite: async (url) => void opened.push(url),
       openPath: async (path) => (opened.push(path), ''),
+      reminders: new Reminders(database, { changed: () => {}, due: () => {} }),
+      lookUp: async (what, { about, league }, question) => {
+        if (about === 'Nowhere') throw new Error("I couldn't find a place called Nowhere.")
+        return `${what}|${about}|${league}|${question}`
+      },
       lookAtScreen: () => ({ company: 'Google', look: async (question) => (opened.push(question), 'It is a recipe for bread.') }),
       changed: () => {}
     })
@@ -138,6 +144,35 @@ describe('hands', () => {
     expect(await ask(['look_at_screen', question])).toEqual({ say: expect.stringContaining('turned off') })
     expect(opened).toHaveLength(1)
   })
+  const runNow = async (...requests: [string, Record<string, unknown>][]): Promise<string> => {
+    const prepared = await ask(...requests)
+    if (!('run' in prepared)) throw new Error(`Expected to run, got ${JSON.stringify(prepared)}`)
+    return hands.carryOut(prepared.run.id, 'yes', signal)
+  }
+  it('sets, repeats and cancels reminders without asking', async () => {
+    expect(await runNow(['set_reminder', { text: '', in_seconds: 600 }])).toBe('Okay, 10 minutes, starting now.')
+    expect(await runNow(['set_reminder', { text: 'Call Mom', in_seconds: 5400 }])).toMatch(/^Okay, I'll remind you (today|tomorrow) at /)
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60_000)
+    const local = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}T08:00`
+    expect(await runNow(['set_reminder', { text: 'Stretch', at: local, repeat: 'daily' }])).toBe("Okay, I'll remind you every day, starting tomorrow at 8 AM.")
+    const saved = database.listReminders()
+    expect(saved.map(({ text, repeat }) => [text, repeat])).toContainEqual(['Stretch', 'daily'])
+    expect(saved.find(({ text }) => text === 'Stretch')!.at).toBe(new Date(local).getTime())
+    expect(actionInstructions(actionTools(hands.powers, []), saved)).toContain('Call Mom')
+    expect(await runNow(['cancel_reminder', { number: saved.find(({ text }) => text === '')!.id }])).toBe('Okay, I canceled the timer.')
+    expect(database.listReminders()).toHaveLength(2)
+    expect(await ask(['set_reminder', { text: 'x', at: '2020-01-01T08:00' }])).toEqual({ say: expect.stringContaining('already passed') })
+    expect(await ask(['set_reminder', { text: 'x' }])).toEqual({ say: 'When should I remind you?' })
+    expect(await ask(['cancel_reminder', { number: 99 }])).toEqual({ say: "I couldn't find that reminder." })
+  })
+  it('looks things up, and never loses an answer among several', async () => {
+    expect(await runNow(['get_weather', { place: 'Phoenix, Arizona', question: 'Will it rain?' }])).toBe('weather|Phoenix, Arizona||Will it rain?')
+    expect(await runNow(['get_scores', { league: 'NBA', team: 'Suns', question: 'Did they win?' }], ['get_news', { topic: '', question: 'What is new?' }])).toBe(
+      'scores|Suns|NBA|Did they win? news|||What is new?'
+    )
+    expect(await runNow(['get_weather', { place: 'Nowhere', question: 'x' }])).toBe("I couldn't find a place called Nowhere.")
+    expect(database.listActions()[0]!.outcome).toBe('failed')
+  })
   it('asks before opening an app, and remembers "always"', async () => {
     const plan = await planFor(['open_app', { name: 'spotify' }])
     expect(hands.question(plan)).toBe('Should I open spotify?')
@@ -156,7 +191,7 @@ describe('hands', () => {
     await planFor(['close_app', { name: 'Notepad' }])
   })
   it('does nothing that is turned off, even if the AI asks', async () => {
-    levels = { apps: 'off', sites: 'off', files: 'off', input: 'off', screen: 'off', sound: 'off', commands: 'off' }
+    levels = { apps: 'off', sites: 'off', files: 'off', input: 'off', screen: 'off', reminders: 'off', live: 'off', sound: 'off', commands: 'off' }
     for (const request of [['open_app', { name: 'Spotify' }], ['open_website', { url: 'a.com' }], ['tidy_folder', { folder: 'Downloads' }], ['type_text', { text: 'x' }], ['sound_or_lock', { action: 'next' }], ['run_saved_command', { name: 'x' }]] as [string, Record<string, unknown>][]) {
       expect(await ask(request)).toEqual({ say: 'That is turned off. You can change it in the Control tab.' })
     }
