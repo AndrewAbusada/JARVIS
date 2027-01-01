@@ -26,6 +26,7 @@ export interface Settings {
   allowInput: string
   allowScreen: string
   allowReminders: string
+  allowPlanner: string
   allowLive: string
   allowSound: string
   allowCommands: string
@@ -82,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowInput: 'ask',
   allowScreen: 'ask',
   allowReminders: 'allow',
+  allowPlanner: 'allow',
   allowLive: 'allow',
   allowSound: 'allow',
   allowCommands: 'ask',
@@ -101,6 +103,7 @@ const CHOICES: Partial<Record<keyof Settings, readonly { id: string }[]>> = {
   allowInput: levelsFor('input'),
   allowScreen: levelsFor('screen'),
   allowReminders: levelsFor('reminders'),
+  allowPlanner: levelsFor('planner'),
   allowLive: levelsFor('live'),
   allowSound: levelsFor('sound'),
   allowCommands: levelsFor('commands')
@@ -114,6 +117,7 @@ export const POWER_SETTINGS = {
   input: 'allowInput',
   screen: 'allowScreen',
   reminders: 'allowReminders',
+  planner: 'allowPlanner',
   live: 'allowLive',
   sound: 'allowSound',
   commands: 'allowCommands'

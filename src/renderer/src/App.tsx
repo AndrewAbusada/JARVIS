@@ -6,6 +6,7 @@ import { Core } from './components/Core'
 import { HistoryPanel } from './components/HistoryPanel'
 import { LivePanel } from './components/LivePanel'
 import { MemoryPanel } from './components/MemoryPanel'
+import { Planner } from './components/Planner'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SystemReadout } from './components/SystemReadout'
 import { TitleBar } from './components/TitleBar'
@@ -59,9 +60,12 @@ export function App(): React.JSX.Element | null {
     <div className="app" data-state={state} data-view={view} data-calm={settings.reducedMotion || undefined}>
       <TitleBar />
       <main>
+        <aside className="side" aria-label="Your day and this computer">
+          <SystemReadout />
+          <Planner />
+        </aside>
         <div className="stage">
           <Core state={state} isPreview={preview !== null} calm={settings.reducedMotion} activations={activations} lastDone={lastDone} />
-          <SystemReadout />
           <div className="status">
             <p className="state-name" role="status">
               {STATE_NAME[state]}

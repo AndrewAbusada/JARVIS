@@ -5,6 +5,7 @@ import { checkCommand, type PlanAnswer, type Power } from '@shared/actions'
 import { applyFacts, deriveState, type AssistantError, type AssistantFacts } from '@shared/assistant'
 import { checkMemory, MOST_MEMORIES, tidy, type Memory, type MemoryChange } from '@shared/memory'
 import { AI_SERVICES, cleanSettings, levelOf, serviceFor, type AiService, type Settings } from '@shared/settings'
+import { checkPlanItem, dateKey, readPlanItem } from '@shared/planner'
 import { sayWhen } from '@shared/reminders'
 import { isValidAccelerator, shortcutKeys } from '@shared/shortcut'
 import { answerAbout, checkKey, describeAiError, looksLikeKey, streamReply, warmUp } from './ai'
@@ -109,6 +110,7 @@ function snapshot(): Snapshot {
     control: controlData(database),
     possible,
     reminders: reminders.list(),
+    planner: database.listPlanItems(),
     savingBattery: savingBattery(),
     startup: startupStatus()
   }
@@ -244,7 +246,8 @@ function createVoice(): void {
         signal,
         memories: settings.useMemory ? memories : null,
         actions: actionTools(hands.powers, database.listCommands()),
-        reminders: reminders.list()
+        reminders: reminders.list(),
+        planner: database.listPlanItems()
       }),
     changeMemory,
     prepare: (requests, signal) => hands.prepare(requests, signal),
@@ -276,7 +279,7 @@ async function createHands(): Promise<void> {
     : process.platform === 'win32'
       ? [resource('jarvis-hands.exe')]
       : null
-  possible = command ? ['apps', 'sites', 'files', 'input', 'screen', 'reminders', 'live', 'sound', 'commands'] : ['sites', 'files', 'screen', 'reminders', 'live']
+  possible = command ? ['apps', 'sites', 'files', 'input', 'screen', 'reminders', 'planner', 'live', 'sound', 'commands'] : ['sites', 'files', 'screen', 'reminders', 'planner', 'live']
   const names = { Desktop: 'desktop', Documents: 'documents', Downloads: 'downloads', Pictures: 'pictures', Music: 'music', Videos: 'videos' } as const
   const testFolders = app.isPackaged ? undefined : process.env['JARVIS_FOLDERS']
   hands = new Hands({
@@ -296,6 +299,12 @@ async function createHands(): Promise<void> {
       }
     },
     reminders,
+    planner: {
+      list: () => database.listPlanItems(),
+      add: (item) => database.addPlanItem(item),
+      remove: (id) => database.deletePlanItem(id),
+      check: (id, doneOn) => database.checkPlanItem(id, doneOn)
+    },
     lookUp: (what, { about, league }, question, signal) =>
       answerWith(settings.model, question, signal, async () => {
         // Electron's own fetch follows the Windows proxy settings.
@@ -564,6 +573,23 @@ function registerHandlers(): void {
   handle(CHANNELS.removeReminder, (id: unknown) => {
     if (Number.isInteger(id)) reminders.remove(id as number)
   })
+  handle(CHANNELS.savePlanItem, (id: unknown, input: unknown): Result => {
+    const item = readPlanItem(input)
+    const check = checkPlanItem(item, id === null ? database.listPlanItems().length : 0)
+    if (!check.ok) return check
+    if (Number.isInteger(id)) database.updatePlanItem(id as number, item)
+    else database.addPlanItem(item)
+    publish()
+    return check
+  })
+  handle(CHANNELS.removePlanItem, (id: unknown) => {
+    if (Number.isInteger(id)) database.deletePlanItem(id as number)
+    publish()
+  })
+  handle(CHANNELS.checkPlanItem, (id: unknown, done: unknown) => {
+    if (Number.isInteger(id)) database.checkPlanItem(id as number, done === true ? dateKey(new Date()) : '')
+    publish()
+  })
   handle(CHANNELS.setApiKey, setApiKey)
   handle(CHANNELS.removeApiKey, () => {
     session.stop()
@@ -617,6 +643,7 @@ async function start(): Promise<void> {
 
   settings = database.loadSettings()
   memories = database.listMemories()
+  database.dropOldPlans(dateKey(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)))
   facts = { activity: 'idle', muted: settings.muted, error: null }
   if (damagedCopy) {
     facts.error = {

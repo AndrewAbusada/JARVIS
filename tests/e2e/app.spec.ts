@@ -246,6 +246,46 @@ test('lets go of the microphone during sleep, and saves battery when asked', asy
   await expect(page.locator('.state-name')).toHaveText('Standby')
 })
 
+test('the planner starts empty, and its items can be added, checked off, edited and removed', async () => {
+  await launch()
+  const planner = () => page.getByRole('region', { name: 'Today' })
+  await expect(planner()).toContainText('Nothing planned.')
+  const add = async (text: string, time: string, days: string[] = []): Promise<void> => {
+    await page.locator('.planner').getByRole('button', { name: 'Plan something' }).click()
+    await page.getByLabel('What to do').fill(text)
+    await page.getByLabel('Time').fill(time)
+    if (days.length) await page.getByLabel('Notes').fill('Squats, 3 sets of 8\nPlank, 1 minute')
+    for (const day of days) await page.getByRole('button', { name: day }).click()
+    await page.locator('.plan-form').getByRole('button', { name: 'Save' }).click()
+  }
+  const everyDay = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+  await add('Dinner', '19:30')
+  await add('Gym', '17:00', everyDay)
+  await expect(planner().locator('.plan-text span')).toHaveText(['Gym', 'Dinner'])
+  await planner().getByRole('checkbox', { name: 'Gym' }).click()
+  await expect(planner()).toContainText('1 of 2 done')
+  await planner().getByRole('button', { name: 'Details: Gym' }).click()
+  await expect(planner()).toContainText('Repeats every day')
+  await shot('planner')
+  // Saved, and a routine is fresh again the next day.
+  await app.close()
+  await launch()
+  await expect(planner().getByRole('checkbox', { name: 'Gym' })).toBeChecked()
+  await page.getByRole('button', { name: 'Next day' }).click()
+  const tomorrow = page.getByRole('region', { name: 'Tomorrow' })
+  await expect(tomorrow.locator('.plan-text span')).toHaveText(['Gym'])
+  await expect(tomorrow.getByRole('checkbox', { name: 'Gym' })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Previous day' }).click()
+  await planner().getByRole('button', { name: 'Details: Dinner' }).click()
+  await planner().getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('What to do').fill('Dinner with family')
+  await page.locator('.plan-form').getByRole('button', { name: 'Save' }).click()
+  await expect(planner().locator('.plan-text span')).toHaveText(['Gym', 'Dinner with family'])
+  await planner().getByRole('button', { name: 'Details: Gym' }).click()
+  await planner().getByRole('button', { name: 'Remove from every week' }).click()
+  await expect(planner().locator('.plan-text span')).toHaveText(['Dinner with family'])
+})
+
 test('fits the smallest window', async () => {
   await launch()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(940, 640))

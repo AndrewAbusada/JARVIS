@@ -139,14 +139,14 @@ select {
 main {
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: 250px minmax(0, 1fr) 340px;
   transition: grid-template-columns 480ms var(--ease);
 }
 
 .app[data-view='history'] main,
 .app[data-view='control'] main,
 .app[data-view='settings'] main {
-  grid-template-columns: minmax(0, 1fr) 460px;
+  grid-template-columns: 250px minmax(0, 1fr) 460px;
 }
 
 .stage {
@@ -256,13 +256,21 @@ main {
 }
 
 /* Computer readings */
+.side {
+  min-height: 0;
+  padding: 24px 0 24px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(98 176 224 / 0.35) transparent;
+}
+
 .readout {
-  position: absolute;
-  top: 26px;
-  left: 26px;
-  width: 104px;
   display: grid;
-  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .reading dt {
@@ -683,12 +691,24 @@ select {
 
 /* The core needs the room more than the readings do. */
 @media (max-width: 1240px) {
-  .app:not([data-view='live']) .readout {
+  .app:not([data-view='live']) .side {
     display: none;
+  }
+
+  .app:not([data-view='live']) main {
+    grid-template-columns: minmax(0, 1fr) 460px;
+  }
+
+  .app[data-view='memory'] main {
+    grid-template-columns: minmax(0, 1fr) 340px;
   }
 }
 
 @media (max-width: 1100px) {
+  .app[data-view='live'] main {
+    grid-template-columns: 216px minmax(0, 1fr) 290px;
+  }
+
   .readout,
   .clock span {
     display: none;
@@ -978,4 +998,182 @@ select.short {
 
 .text-form input {
   height: 36px;
+}
+
+/* Daily planner */
+.planner ul {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-heading {
+  display: flex;
+  align-items: center;
+}
+
+.plan-heading h2 {
+  flex: 1;
+  font: 500 18px/1.4 var(--display);
+}
+
+.plan-heading button,
+.plan-check,
+.plan-text,
+.plan-add,
+.plan-form fieldset button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.plan-heading button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--muted-text);
+}
+
+.plan-heading button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.plan-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.plan-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  margin-top: 1px;
+  padding: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 6px;
+}
+
+.plan-check[aria-checked='true'] {
+  border-color: var(--tone);
+  background: var(--tone);
+  color: var(--void);
+}
+
+.plan-check:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.plan-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0;
+  text-align: left;
+}
+
+.plan-text span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-text time,
+.plan-text svg {
+  flex: none;
+  color: var(--muted-text);
+  font-size: 12.5px;
+}
+
+.plan-text svg {
+  align-self: center;
+}
+
+.planner li[data-done] .plan-text span {
+  color: var(--muted-text);
+  text-decoration: line-through;
+}
+
+.plan-details {
+  padding: 2px 0 10px 29px;
+}
+
+.plan-details p {
+  color: var(--muted-text);
+  font-size: 13px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.plan-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  color: var(--muted-text);
+}
+
+.plan-add:hover,
+.plan-heading button:not(:disabled):hover {
+  color: inherit;
+}
+
+.plan-form {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.plan-form input,
+.plan-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgb(3 10 20 / 0.6);
+  color: inherit;
+  color-scheme: dark;
+  font: inherit;
+  resize: vertical;
+}
+
+.plan-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.plan-form legend {
+  padding: 0 0 4px;
+  color: var(--muted-text);
+  font-size: 12.5px;
+}
+
+.plan-form fieldset button {
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 12px;
+}
+
+.plan-form fieldset button[aria-pressed='true'] {
+  border-color: var(--tone);
+  background: var(--tone);
+  color: var(--void);
 }

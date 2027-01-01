@@ -1,4 +1,5 @@
 import type { Power, SavedCommand } from '@shared/actions'
+import { DAY_NAMES, sayDays, dateKey, planFor, type PlanItem } from '@shared/planner'
 import { REPEATS, type Reminder } from '@shared/reminders'
 import { LEAGUES } from '../live-info'
 import { FILE_KINDS, FOLDERS } from '../hands/files'
@@ -68,6 +69,26 @@ const TOOLS: Record<Power, (commands: SavedCommand[]) => Tool[]> = {
     }, ['text']),
     tool('cancel_reminder', 'Cancel one reminder or timer.', { number: { type: 'integer', description: 'Its number in the list.' } })
   ],
+  planner: () => [
+    tool('add_to_planner', 'Put one or more things in the daily planner shown on screen. To change something, remove it and add it again.', {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            text: text('A few words, such as "Gym: push day" or "Dinner".'),
+            notes: text('Details, one per line, such as each exercise with its sets and repetitions. Empty for none.'),
+            time: text('HH:MM, 24 hours. Empty when the user gave no time.'),
+            days: { type: 'array', items: { type: 'string', enum: DAY_NAMES }, description: 'The days it repeats every week. Empty for something that happens once.' },
+            date: text('For something that happens once: YYYY-MM-DD.')
+          },
+          required: ['text']
+        }
+      }
+    }),
+    tool('check_off_planner', 'Mark things in the planner as done today.', { numbers: { type: 'array', items: { type: 'integer' } } }),
+    tool('remove_from_planner', 'Remove things from the planner for good.', { numbers: { type: 'array', items: { type: 'integer' } } })
+  ],
   live: () => [
     tool('get_weather', 'Look up the weather now and for the next seven days, and answer the question.', {
       place: text('City, then state or country, such as "Phoenix, Arizona". Use where the user lives if you know it. Empty if you do not know.'),
@@ -97,7 +118,7 @@ export function actionTools(powers: Power[], commands: SavedCommand[]): Tool[] {
 }
 
 /** What the AI is told about controlling the computer. */
-export function actionInstructions(tools: Tool[], reminders: Reminder[] = []): string {
+export function actionInstructions(tools: Tool[], reminders: Reminder[] = [], planner: PlanItem[] = []): string {
   const can = (tool: string): boolean => tools.some(({ name }) => name === tool)
   const sees = can('look_at_screen')
   const missing = [
@@ -107,7 +128,17 @@ export function actionInstructions(tools: Tool[], reminders: Reminder[] = []): s
   const limits =
     `${sees ? 'You only see the screen by calling look_at_screen. Call it whenever the answer depends on what is on screen now, such as "what am I looking at", "what does this say" or "help me with this", and again for a follow-up about the screen. You cannot' : 'You cannot see the screen,'} read what is in files, ${missing.length ? `read web pages, ${missing.join(', ')}, or send messages` : 'read web pages, or send messages'}. If asked for one of these, say so briefly and help in the way you can, such as by opening a page that has it. Never claim to have done something you did not do.`
   const waiting = reminders.map(({ id, text: what, at, repeat }) => `${id}. ${new Date(at).toLocaleString('en-US')}: ${what || 'Timer'}${repeat === 'never' ? '' : `, ${repeat}`}`)
-  const list = can('set_reminder') ? `\nReminders and timers that are set now:\n${waiting.join('\n') || 'None.'}` : ''
+  const today = new Date()
+  const todays = planFor(planner, today).map(({ id }) => id)
+  const planned = planner.map(
+    ({ id, text: what, notes, time, days, date, doneOn }) =>
+      `${id}. ${what}${time ? ` at ${time}` : ''}, ${days.length ? sayDays(days) : date}${todays.includes(id) ? `, on today's plan and ${doneOn === dateKey(today) ? 'done' : 'not done yet'}` : ''}${notes ? ` (${notes.replace(/\n/g, '; ')})` : ''}`
+  )
+  const list =
+    (can('set_reminder') ? `\nReminders and timers that are set now:\n${waiting.join('\n') || 'None.'}` : '') +
+    (can('add_to_planner')
+      ? `\nThe user has a daily planner on the left of your window. Keep it simple: a handful of short items a day, and only what the user asked for. When they ask for a routine, such as for the gym, put sensible basic workouts on the days they say, or on Monday, Wednesday and Friday, with the exercises in the notes. The planner does not make a sound, so use set_reminder as well when they want to be told at a time.\nIn the planner now:\n${planned.join('\n') || 'Nothing.'}`
+      : '')
   const current = can('get_weather')
     ? '\nWhat you know is out of date. For weather, news and scores, always look it up with a tool instead of answering from memory. For other things that change, such as prices, say that you may be out of date.'
     : ''

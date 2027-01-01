@@ -1,5 +1,6 @@
 import type { AssistantError } from '@shared/assistant'
 import type { Memory, MemoryChange } from '@shared/memory'
+import type { PlanItem } from '@shared/planner'
 import type { Reminder } from '@shared/reminders'
 import { serviceFor, type AiService } from '@shared/settings'
 import { checkClaudeKey, explainClaudeError, streamClaude } from './claude'
@@ -11,14 +12,14 @@ import { Declined, type ReplyRequest, type Tool } from './request'
 const ROLE =
   "You are JARVIS, a personal assistant running as an app on the user's Windows computer. You are talking with them by voice: their words reach you through speech recognition, and your reply is read aloud."
 
-function instructions(now: Date, memories: Memory[] | null, actions: Tool[], reminders: Reminder[]): string {
+function instructions(now: Date, memories: Memory[] | null, actions: Tool[], reminders: Reminder[], planner: PlanItem[]): string {
   return `${ROLE}
 
 Speak the way a sharp, calm, quietly witty aide would. Lead with the answer. One to three sentences is usually right; go longer only when asked for detail or when the task needs it. Keep the first sentence under about ten words, because you start talking once it is written. Write plain spoken sentences with no markdown, lists, headings, emoji or web addresses, and write things the way they are said. Don't repeat the question, announce what you are about to do, or end with an offer of more help.
 
 Speech recognition makes mistakes, so work out what was most likely said. If a request could mean different things and the difference matters, ask one short question.
 
-${actionInstructions(actions, reminders)}
+${actionInstructions(actions, reminders, planner)}
 
 ${memoryInstructions(memories)}
 
@@ -51,10 +52,10 @@ export function checkKey(apiKey: string, model: string, baseURL?: string): Promi
 
 /** Send the conversation and pass the reply on as it is written, with at most one suggested memory change and any actions. */
 export async function* streamReply(
-  options: Omit<ReplyRequest, 'instructions' | 'tools'> & { memories: Memory[] | null; actions: Tool[]; reminders?: Reminder[] }
+  options: Omit<ReplyRequest, 'instructions' | 'tools'> & { memories: Memory[] | null; actions: Tool[]; reminders?: Reminder[]; planner?: PlanItem[] }
 ): AsyncGenerator<string | MemoryChange | ActionRequest> {
-  const { memories, actions, reminders = [], ...rest } = options
-  const request = { ...rest, instructions: instructions(new Date(), memories, actions, reminders), tools: [...(memories ? [MEMORY_TOOL] : []), ...actions] }
+  const { memories, actions, reminders = [], planner = [], ...rest } = options
+  const request = { ...rest, instructions: instructions(new Date(), memories, actions, reminders, planner), tools: [...(memories ? [MEMORY_TOOL] : []), ...actions] }
   let suggested = false
   for await (const part of serviceFor(options.model) === 'gemini' ? streamGemini(request) : streamClaude(request)) {
     if (typeof part === 'string') yield part

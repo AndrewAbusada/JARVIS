@@ -1,6 +1,7 @@
 import type { ControlData, Plan, PlanAnswer, Power } from './actions'
 import type { Activity, AssistantError, AssistantFacts, AssistantState } from './assistant'
 import type { Memory, MemoryChange } from './memory'
+import type { NewPlanItem, PlanItem } from './planner'
 import type { Reminder } from './reminders'
 import type { EditableSettings, Settings } from './settings'
 
@@ -22,6 +23,7 @@ export interface Snapshot {
   possible: Power[]
   /** Soonest first. */
   reminders: Reminder[]
+  planner: PlanItem[]
   /** Waiting for "Hey Jarvis" is paused to save the battery. */
   savingBattery: boolean
   startup: { supported: boolean; enabled: boolean }
@@ -112,6 +114,9 @@ export const CHANNELS = {
   deleteCommand: 'control:delete-command',
   forgetApp: 'control:forget-app',
   removeReminder: 'reminders:remove',
+  savePlanItem: 'planner:save',
+  removePlanItem: 'planner:remove',
+  checkPlanItem: 'planner:check',
   setApiKey: 'ai:set-key',
   removeApiKey: 'ai:remove-key',
   openKeyPage: 'ai:open-key-page',
@@ -167,6 +172,11 @@ export interface JarvisApi {
   /** Ask before opening this app again. */
   forgetApp(id: string): Promise<void>
   removeReminder(id: number): Promise<void>
+  /** Null adds a new one. */
+  savePlanItem(id: number | null, item: NewPlanItem): Promise<Result>
+  removePlanItem(id: number): Promise<void>
+  /** Mark it done, or not done, for today. */
+  checkPlanItem(id: number, done: boolean): Promise<void>
   /** Checks the key with the chosen model's service, then stores it encrypted. */
   setApiKey(key: string): Promise<Result>
   removeApiKey(): Promise<void>

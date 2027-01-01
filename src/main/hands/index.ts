@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ControlData, Level, Plan, PlanAnswer, Power } from '@shared/actions'
+import { checkPlanItem, DAY_NAMES, dateKey, readPlanItem, sayDays, sayTime, type NewPlanItem, type PlanItem } from '@shared/planner'
 import { MOST_REMINDERS, REPEATS, sayDuration, sayWhen, type Reminder } from '@shared/reminders'
 import type { ActionRequest } from '../ai/actions'
 import type { Database } from '../database'
@@ -46,6 +47,7 @@ export interface HandsParts {
   /** Choose the screen the person is using now. What it returns takes one picture, has the AI answer, and throws a problem in words. */
   lookAtScreen(): { company: string; look(question: string, signal: AbortSignal): Promise<string> }
   reminders: { list(): Reminder[]; add(reminder: Omit<Reminder, 'id'>): void; remove(id: number): void }
+  planner: { list(): PlanItem[]; add(item: NewPlanItem): void; remove(id: number): void; check(id: number, doneOn: string): void }
   /** Look something up and have the AI answer from it. Throws a problem in words. */
   lookUp(what: 'weather' | 'news' | 'scores', details: { about: string; league: string }, question: string, signal: AbortSignal): Promise<string>
   changed(): void
@@ -102,7 +104,7 @@ export class Hands {
 
   /** The kinds of action the AI may ask for right now. */
   get powers(): Power[] {
-    const possible: Power[] = this.parts.helper ? ['apps', 'sites', 'files', 'input', 'screen', 'reminders', 'live', 'sound', 'commands'] : ['sites', 'files', 'screen', 'reminders', 'live']
+    const possible: Power[] = this.parts.helper ? ['apps', 'sites', 'files', 'input', 'screen', 'reminders', 'planner', 'live', 'sound', 'commands'] : ['sites', 'files', 'screen', 'reminders', 'planner', 'live']
     return possible.filter((power) => this.parts.level(power) !== 'off')
   }
 
@@ -185,7 +187,7 @@ export class Hands {
     this.parts.changed()
     if (said.length === 1) return said[0]!
     // These are answers, which must not get lost.
-    const answers = said.filter((_, i) => ['screen', 'live', 'reminders'].includes(chosen[i]!.power))
+    const answers = said.filter((_, i) => ['screen', 'live', 'reminders', 'planner'].includes(chosen[i]!.power))
     return answers.length ? answers.join(' ') : 'All done.'
   }
 
@@ -302,6 +304,34 @@ export class Hands {
       case 'set_reminder':
         need('reminders')
         return [this.remind(input)]
+      case 'add_to_planner':
+        need('planner')
+        return [this.planAhead(Array.isArray(input['items']) ? input['items'] : [])]
+      case 'check_off_planner': {
+        need('planner')
+        const items = this.planned(input['numbers'])
+        return [{
+          power: 'planner', ask: 'check that off', text: `Check off ${join2(items.map((item) => item.text))}`,
+          run: async () => {
+            for (const { id } of items) this.parts.planner.check(id, dateKey(new Date()))
+            return { say: items.length === 1 ? 'Nice. Checked off.' : 'Nice. Checked them off.' }
+          }
+        }]
+      }
+      case 'remove_from_planner': {
+        need('planner')
+        const items = this.planned(input['numbers'])
+        const several = items.length > 1
+        return [{
+          power: 'planner', always: several, ask: several ? `remove ${items.length} things from your planner` : 'remove that from your planner',
+          text: several ? `Remove ${items.length} things from your planner` : `Remove ${items[0]!.text} from your planner`,
+          detail: items.map((item) => item.text).join('\n'),
+          run: async () => {
+            for (const { id } of items) this.parts.planner.remove(id)
+            return { say: several ? 'Removed them.' : 'Removed it.' }
+          }
+        }]
+      }
       case 'cancel_reminder': {
         need('reminders')
         const reminder = this.parts.reminders.list().find(({ id }) => id === Number(input['number']))
@@ -501,6 +531,37 @@ export class Hands {
         // A timer starts when it is set, not when it was asked for.
         this.parts.reminders.add({ text: what, at: isSpan ? Date.now() + seconds * 1000 : at, repeat })
         return { say: isTimer ? `Okay, ${span}, starting now.` : `Okay, I'll remind you ${isSpan && seconds < 3600 && repeat === 'never' ? `in ${span}` : when}.` }
+      }
+    }
+  }
+
+  private planned(numbers: unknown): PlanItem[] {
+    const wanted = Array.isArray(numbers) ? numbers.map(Number) : []
+    const items = this.parts.planner.list().filter(({ id }) => wanted.includes(id))
+    if (items.length === 0) throw new Refusal("I couldn't find that in your planner.")
+    return items
+  }
+
+  private planAhead(inputs: unknown[]): Step {
+    const items = inputs.slice(0, 20).map((input) => {
+      const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+      const days = Array.isArray(raw['days']) ? raw['days'].map((day) => DAY_NAMES.findIndex((name) => name === day)) : []
+      return readPlanItem({ ...raw, days })
+    })
+    if (items.length === 0) throw new Refusal('What should I put in your planner?')
+    const already = this.parts.planner.list().length
+    for (const [i, item] of items.entries()) {
+      const check = checkPlanItem(item, already + i)
+      if (!check.ok) throw new Refusal(check.error)
+      if (item.date && item.date < dateKey(new Date())) throw new Refusal('That day has already passed.')
+    }
+    const things = items.length === 1 ? 'that' : `${items.length} things`
+    return {
+      power: 'planner', ask: `add ${things} to your planner`, text: items.length === 1 ? `Add ${items[0]!.text} to your planner` : `Add ${items.length} things to your planner`,
+      detail: items.map(({ text, time, days, date }) => `${text}, ${days.length ? sayDays(days) : date}${time ? ` at ${sayTime(time)}` : ''}`).join('\n'),
+      run: async () => {
+        for (const item of items) this.parts.planner.add(item)
+        return { say: items.length === 1 ? "Done. It's in your planner." : `Done. I put ${items.length} things in your planner.` }
       }
     }
   }

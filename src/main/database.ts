@@ -2,6 +2,7 @@ import { existsSync, renameSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import type { Conversation, Message } from '@shared/api'
 import type { LoggedAction, SavedCommand } from '@shared/actions'
+import type { NewPlanItem, PlanItem } from '@shared/planner'
 import type { Reminder } from '@shared/reminders'
 import type { Memory } from '@shared/memory'
 import { cleanSettings, DEFAULT_SETTINGS, type Settings } from '@shared/settings'
@@ -72,6 +73,16 @@ const MIGRATIONS = [
     text TEXT NOT NULL,
     at INTEGER NOT NULL,
     repeat TEXT NOT NULL CHECK (repeat IN ('never', 'daily', 'weekdays', 'weekly'))
+  ) STRICT;
+
+  CREATE TABLE planner (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    time TEXT NOT NULL,
+    days TEXT NOT NULL,
+    date TEXT NOT NULL,
+    done_on TEXT NOT NULL DEFAULT ''
   ) STRICT;
   `
 ]
@@ -264,6 +275,33 @@ export class Database {
   deleteReminder(id: number): void {
     this.db.prepare('DELETE FROM reminders WHERE id = ?').run(id)
     this.eraseTraces()
+  }
+
+  listPlanItems(): PlanItem[] {
+    const rows = this.db.prepare('SELECT id, text, notes, time, days, date, done_on AS doneOn FROM planner ORDER BY id').all() as unknown as (Omit<PlanItem, 'days'> & { days: string })[]
+    return rows.map((row) => ({ ...row, days: JSON.parse(row.days) as number[] }))
+  }
+
+  addPlanItem({ text, notes, time, days, date }: NewPlanItem): void {
+    this.db.prepare('INSERT INTO planner (text, notes, time, days, date) VALUES (?, ?, ?, ?, ?)').run(text, notes, time, JSON.stringify(days), date)
+  }
+
+  updatePlanItem(id: number, { text, notes, time, days, date }: NewPlanItem): void {
+    this.db.prepare('UPDATE planner SET text = ?, notes = ?, time = ?, days = ?, date = ? WHERE id = ?').run(text, notes, time, JSON.stringify(days), date, id)
+  }
+
+  checkPlanItem(id: number, doneOn: string): void {
+    this.db.prepare('UPDATE planner SET done_on = ? WHERE id = ?').run(doneOn, id)
+  }
+
+  deletePlanItem(id: number): void {
+    this.db.prepare('DELETE FROM planner WHERE id = ?').run(id)
+    this.eraseTraces()
+  }
+
+  /** Forget things planned for a single day that is long over. */
+  dropOldPlans(before: string): void {
+    this.db.prepare("DELETE FROM planner WHERE date <> '' AND date < ?").run(before)
   }
 
   listCommands(): SavedCommand[] {
