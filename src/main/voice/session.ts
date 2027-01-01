@@ -1,13 +1,18 @@
 import type { Live, Message } from '@shared/api'
 import type { Activity, AssistantError } from '@shared/assistant'
+import type { Plan, PlanAnswer } from '@shared/actions'
 import { approvalQuestion, type MemoryChange } from '@shared/memory'
+import type { ActionRequest } from '../ai/actions'
+import type { Prepared } from '../hands'
 import type { EarsMode, FromEars } from './protocol'
-import { hasWords, isEcho, isGoodbye, isNo, isYes, SentenceSplitter, speakable, withoutWakePhrase } from './text'
+import { hasWords, isEcho, isGoodbye, isNo, isYes, pickedFrom, SentenceSplitter, speakable, withoutWakePhrase } from './text'
 
 /** How long JARVIS waits for you to speak before going back to standby. */
 const LISTEN_MS = 8000
 /** After this long without talking, the next question starts a new conversation. */
 const CONVERSATION_MS = 10 * 60 * 1000
+/** A plan left on screen is out of date after this long. */
+const PLAN_MS = 2 * 60 * 1000
 /** How much of the conversation the AI sees. */
 const REMEMBERED_MESSAGES = 40
 
@@ -22,9 +27,15 @@ export interface SessionParts {
   duck(quiet: boolean): void
   /** A short sound that says "I'm listening". */
   cue(): void
-  reply(history: Turn[], signal: AbortSignal): AsyncIterable<string | MemoryChange>
+  reply(history: Turn[], signal: AbortSignal): AsyncIterable<string | MemoryChange | ActionRequest>
   /** Only ever called after the person said yes. */
   changeMemory(change: MemoryChange): void
+  /** Check what the AI wants to do, and whether the person has to be asked. */
+  prepare(requests: ActionRequest[], signal: AbortSignal): Promise<Prepared>
+  question(plan: Plan): string
+  decline(id: number, said: boolean): void
+  /** Only ever called for plans that were approved or are allowed. Returns what to say. */
+  carryOut(id: number, answer: Exclude<PlanAnswer, 'no'>, signal: AbortSignal): Promise<string>
   describeError(error: unknown): AssistantError
   startConversation(title: string): number
   saveMessage(conversationId: number, role: Message['role'], content: string): void
@@ -67,8 +78,10 @@ export class VoiceSession {
   private justSaid = ''
   private timing: Live['timing'] = null
   private suggestion: MemoryChange | null = null
-  /** JARVIS just asked about the suggestion, so the next words may be the answer. */
-  private asked = false
+  private plan: Plan | null = null
+  private planMadeAt = 0
+  /** What JARVIS just asked about, so the next words may be the answer. */
+  private asked: 'memory' | 'plan' | null = null
 
   constructor(
     private readonly parts: SessionParts,
@@ -90,7 +103,7 @@ export class VoiceSession {
   }
 
   get live(): Live {
-    return { messages: this.history, hearing: this.hearing, timing: this.timing, suggestion: this.suggestion }
+    return { messages: this.history, hearing: this.hearing, timing: this.timing, suggestion: this.suggestion, plan: this.plan }
   }
 
   /** Start listening because of the shortcut or the button. */
@@ -111,6 +124,7 @@ export class VoiceSession {
     this.stop()
     this.conversationId = null
     this.history = []
+    this.dropPlan(false)
     this.drop()
   }
 
@@ -121,10 +135,41 @@ export class VoiceSession {
     this.settle(accepted)
   }
 
+  /** Answer the plan on screen with a click. */
+  decidePlan(id: number, answer: PlanAnswer): void {
+    const plan = this.plan
+    if (!plan || plan.id !== id) return
+    if (answer === 'no') {
+      this.interrupt()
+      this.dropPlan(true)
+      if (this.phase === 'replying') this.wait()
+      return
+    }
+    if (plan.choose ? typeof answer !== 'number' || !plan.steps[answer] : typeof answer === 'number') return
+    this.interrupt()
+    this.carryOut(plan, answer, null)
+  }
+
+  private carryOut(plan: Plan, answer: Exclude<PlanAnswer, 'no'>, request: string | null): void {
+    const expired = this.now() - this.planMadeAt > PLAN_MS
+    if (expired) this.dropPlan(false)
+    this.plan = null
+    this.asked = null
+    void this.answer(request, expired ? 'That was a while ago, so please ask me again.' : (signal) => this.parts.carryOut(plan.id, answer, signal))
+  }
+
+  /** Take back what JARVIS wanted to do. */
+  private dropPlan(said: boolean): void {
+    if (this.plan) this.parts.decline(this.plan.id, said)
+    this.plan = null
+    if (this.asked === 'plan') this.asked = null
+    this.publish()
+  }
+
   /** Withdraw the suggestion without changing anything. */
   drop(): void {
     this.suggestion = null
-    this.asked = false
+    if (this.asked === 'memory') this.asked = null
     this.publish()
   }
 
@@ -188,19 +233,38 @@ export class VoiceSession {
     this.hearing = ''
     const words = withoutWakePhrase(text)
     const request = words.charAt(0).toUpperCase() + words.slice(1)
-    const asked = this.asked && this.suggestion !== null
-    if (hasWords(request)) this.asked = false
+    const { asked, plan } = this
+    if (hasWords(request)) this.asked = null
     if (!hasWords(request)) {
       // Only the wake phrase, or a noise. Keep waiting for the question, but never longer because of noise.
       this.listen(false, hasWords(text))
-    } else if (asked && (isYes(request) || isNo(request))) {
+    } else if (asked === 'plan' && plan && this.answersPlan(plan, request)) {
+      // Dealt with.
+    } else if (asked === 'memory' && this.suggestion && (isYes(request) || isNo(request))) {
       void this.answer(request, this.settle(isYes(request)))
     } else if (isGoodbye(request)) {
       this.wait()
     } else {
+      // Talking about something else means no.
+      this.dropPlan(false)
       void this.answer(request)
     }
     this.publish()
+  }
+
+  /** Whether these words settle the plan JARVIS just asked about. */
+  private answersPlan(plan: Plan, request: string): boolean {
+    const picked = plan.choose ? pickedFrom(request, plan.steps.length) : null
+    if (picked !== null) this.carryOut(plan, picked, request)
+    else if (isNo(request)) {
+      this.dropPlan(true)
+      void this.answer(request, "Okay, I won't.")
+    } else if (!isYes(request)) return false
+    else if (plan.choose || plan.clickOnly) {
+      void this.answer(request, plan.choose ? 'Which one? You can say first, second, and so on, or click it.' : 'That one needs a click on the card, to be safe.')
+      this.asked = 'plan'
+    } else this.carryOut(plan, 'yes', request)
+    return true
   }
 
   /** Decide whether a sound during a reply is a person, or JARVIS's own voice coming back. */
@@ -252,7 +316,7 @@ export class VoiceSession {
   }
 
   /** Answer with the AI, or with words that are already decided. */
-  private async answer(request: string, decided?: string): Promise<void> {
+  private async answer(request: string | null, decided?: string | ((signal: AbortSignal) => Promise<string>)): Promise<void> {
     this.clearTimer()
     this.phase = 'replying'
     if (this.conversationId !== null && this.now() - this.lastTalk > CONVERSATION_MS) {
@@ -260,10 +324,13 @@ export class VoiceSession {
       this.history = []
       this.suggestion = null
     }
-    this.conversationId ??= this.parts.startConversation(titleFrom(request))
+    this.conversationId ??= this.parts.startConversation(titleFrom(request ?? 'Approved on screen'))
     this.lastTalk = this.now()
-    this.add('user', request)
-    this.parts.saveMessage(this.conversationId, 'user', request)
+    // A click has no words.
+    if (request !== null) {
+      this.add('user', request)
+      this.parts.saveMessage(this.conversationId, 'user', request)
+    }
     this.parts.setEars(this.hasMicrophone ? 'guard' : 'off', false)
     this.parts.onActivity('thinking')
 
@@ -306,19 +373,40 @@ export class VoiceSession {
         speak(splitter.push(text))
       }
       const source = decided
-        ? [decided]
-        : this.parts.reply(past.map(({ role, content }) => ({ role, content })), reply.stop.signal)
+        ? [typeof decided === 'string' ? decided : await decided(reply.stop.signal)]
+        : this.parts.reply(takingTurns(past), reply.stop.signal)
       let suggestion: MemoryChange | null = null
+      const requests: ActionRequest[] = []
       for await (const part of source) {
         if (this.current !== reply) return
         if (typeof part === 'string') write(part)
+        else if ('tool' in part) requests.push(part)
         else suggestion = part
       }
       if (this.current !== reply) return
+      const add = (text: string): void => write(`${shown === null ? '' : ' '}${text}`)
+      if (requests.length > 0) {
+        const prepared = await this.parts.prepare(requests, reply.stop.signal)
+        if (this.current !== reply) return
+        if ('say' in prepared) add(prepared.say)
+        else if ('run' in prepared) {
+          const said = await this.parts.carryOut(prepared.run.id, 'yes', reply.stop.signal)
+          if (this.current !== reply) return
+          add(said)
+        } else {
+          this.plan = prepared.plan
+          this.planMadeAt = this.now()
+          this.asked = 'plan'
+          add(this.parts.question(prepared.plan))
+        }
+      }
       if (suggestion) {
         this.suggestion = suggestion
-        this.asked = true
-        write(`${shown === null ? '' : ' '}${approvalQuestion(suggestion)}`)
+        // One question at a time. This one can still be answered with a click.
+        if (this.plan === null) {
+          this.asked = 'memory'
+          add(approvalQuestion(suggestion))
+        }
       }
       speak(splitter.flush())
       if (reply.pieces.length === 0) throw new Error('The AI sent an empty reply.')
@@ -377,6 +465,17 @@ export class VoiceSession {
   private publish(): void {
     this.parts.onLive(this.live)
   }
+}
+
+/** The AI expects both sides to take turns, but a click or an interruption can leave two in a row. */
+function takingTurns(messages: Turn[]): Turn[] {
+  const turns: Turn[] = []
+  for (const { role, content } of messages) {
+    const last = turns.at(-1)
+    if (last?.role === role) last.content += `\n${content}`
+    else turns.push({ role, content })
+  }
+  return turns
 }
 
 function titleFrom(request: string): string {

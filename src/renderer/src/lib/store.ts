@@ -19,7 +19,7 @@ interface Store {
 export const useStore = create<Store>((set) => ({
   snapshot: null,
   telemetry: null,
-  live: { messages: [], hearing: '', timing: null, suggestion: null },
+  live: { messages: [], hearing: '', timing: null, suggestion: null, plan: null },
   view: 'live',
   preview: null,
   activations: 0,
@@ -57,6 +57,11 @@ export function connectStore(): void {
   jarvis.onCue(() => {
     pulse()
     void speaker.cue().catch(speakerFailed)
+  })
+  // A microphone that was unplugged may have come back.
+  navigator.mediaDevices.addEventListener('devicechange', () => {
+    const facts = useStore.getState().snapshot?.facts
+    if (facts?.error?.source === 'microphone' && !facts.muted) void jarvis.clearError()
   })
   void jarvis.getSnapshot().then(receive)
   void jarvis.getLive().then((live) => useStore.setState({ live }))

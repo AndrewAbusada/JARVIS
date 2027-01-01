@@ -1,5 +1,4 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { MEMORY_TOOL } from './memory'
 import { Declined, type ReplyRequest, type ToolCall } from './request'
 
 function connect(apiKey: string, baseURL?: string): Anthropic {
@@ -26,8 +25,8 @@ export async function* streamClaude(options: ReplyRequest): AsyncGenerator<strin
       ...(options.model.includes('haiku')
         ? {}
         : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }),
-      ...(options.useMemory
-        ? { tools: [{ name: MEMORY_TOOL.name, description: MEMORY_TOOL.description, input_schema: MEMORY_TOOL.parameters }] }
+      ...(options.tools.length
+        ? { tools: options.tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })) }
         : {}),
       messages: options.history
     },
@@ -41,7 +40,7 @@ export async function* streamClaude(options: ReplyRequest): AsyncGenerator<strin
   // Cut short, a request could be missing its end.
   if (stop_reason !== 'tool_use') return
   for (const block of content) {
-    if (block.type === 'tool_use' && block.name === MEMORY_TOOL.name) yield { input: block.input }
+    if (block.type === 'tool_use') yield { name: block.name, input: block.input }
   }
 }
 

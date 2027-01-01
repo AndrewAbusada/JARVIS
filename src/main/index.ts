@@ -1,11 +1,15 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, Notification, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, Notification, powerMonitor, safeStorage, shell } from 'electron'
 import { CHANNELS, type MicUse, type Result, type Snapshot, type View } from '@shared/api'
+import { checkCommand, type PlanAnswer, type Power } from '@shared/actions'
 import { applyFacts, deriveState, type AssistantError, type AssistantFacts } from '@shared/assistant'
 import { checkMemory, MOST_MEMORIES, tidy, type Memory, type MemoryChange } from '@shared/memory'
-import { AI_SERVICES, cleanSettings, serviceFor, type AiService, type Settings } from '@shared/settings'
+import { AI_SERVICES, cleanSettings, levelOf, serviceFor, type AiService, type Settings } from '@shared/settings'
 import { isValidAccelerator, shortcutKeys } from '@shared/shortcut'
-import { checkKey, describeAiError, looksLikeKey, streamReply } from './ai'
+import { checkKey, describeAiError, looksLikeKey, streamReply, warmUp } from './ai'
+import { actionTools } from './ai/actions'
+import { Hands, controlData, realFolders } from './hands'
+import { Helper } from './hands/helper'
 import { openDatabase, type Database } from './database'
 import { TelemetryMonitor } from './telemetry'
 import { JarvisTray } from './tray'
@@ -20,6 +24,8 @@ const ERROR_SOURCES: readonly AssistantError['source'][] = ['microphone', 'audio
 const KEY_NAMES: Record<AiService, string> = { claude: 'anthropic-api-key', gemini: 'gemini-api-key' }
 /** Marks speech from the voice preview in Settings, which is not part of a conversation. */
 const TRY_VOICE = -1
+/** Lets the tests stand in for Windows. Ignored in the installed app. */
+const TEST_HANDS = app.isPackaged ? undefined : process.env['JARVIS_HANDS']
 /** Lets the tests stand in for the AI service. Ignored in the installed app, so a key can't be sent elsewhere. */
 const AI_ADDRESS = app.isPackaged ? undefined : process.env['JARVIS_AI_URL']
 
@@ -45,6 +51,11 @@ const apiKeys: Partial<Record<AiService, string>> = {}
 /** A microphone or speaker test in Settings, which pauses the conversation. */
 let testing: 'listening' | 'speaking' | null = null
 let microphoneFailed = false
+let hands: Hands
+let possible: Power[] = []
+let onBattery = false
+/** The computer is asleep or just waking up. Sound devices are not ready yet. */
+let asleep = false
 
 const telemetry = new TelemetryMonitor((data) => send(CHANNELS.telemetry, data))
 
@@ -60,19 +71,21 @@ function startupStatus(): Snapshot['startup'] {
 /** The key for whichever service the chosen model belongs to. */
 const currentKey = (): string | undefined => apiKeys[serviceFor(settings.model)]
 
+const savingBattery = (): boolean => onBattery && settings.saveBattery
+
 const canConverse = (): boolean => voice.status.engine === 'ready' && currentKey() !== undefined
 
 function micUse(): MicUse {
-  if (facts.muted || microphoneFailed) return 'off'
+  if (facts.muted || microphoneFailed || asleep) return 'off'
   if (testing) return testing === 'listening' ? 'test' : 'off'
   if (!canConverse()) return 'off'
   if (facts.activity !== 'idle') return 'conversation'
-  return settings.wakeWord ? 'wake-word' : 'off'
+  return settings.wakeWord && !savingBattery() ? 'wake-word' : 'off'
 }
 
 /** Tell the conversation whether it may use the microphone. */
 function syncSession(): void {
-  session.configure(canConverse() && !facts.muted && !testing && !microphoneFailed, settings.wakeWord)
+  session.configure(canConverse() && !facts.muted && !testing && !microphoneFailed && !asleep, settings.wakeWord && !savingBattery())
 }
 
 function snapshot(): Snapshot {
@@ -86,6 +99,9 @@ function snapshot(): Snapshot {
     hasApiKey: currentKey() !== undefined,
     micUse: micUse(),
     memories,
+    control: controlData(database),
+    possible,
+    savingBattery: savingBattery(),
     startup: startupStatus()
   }
 }
@@ -131,6 +147,8 @@ function talk(): void {
   if (testing) return
   microphoneFailed = false
   syncSession()
+  warmUp(settings.model, AI_ADDRESS)
+  hands.warmUp()
   session.talk()
 }
 
@@ -189,7 +207,11 @@ function createVoice(): void {
       publish()
     },
     onEars: (event) => {
-      if (event.type === 'wake') revealWindow()
+      if (event.type === 'wake') {
+        revealWindow()
+        hands.warmUp()
+      }
+      if (event.type === 'wake' || event.type === 'speech-started') warmUp(settings.model, AI_ADDRESS)
       session.hear(event)
     },
     onSpeech: ({ turn, index, samples, sampleRate }) => send(CHANNELS.play, { turn, index, samples, sampleRate }),
@@ -205,8 +227,20 @@ function createVoice(): void {
     duck: (quiet) => send(CHANNELS.duck, quiet),
     cue: () => send(CHANNELS.cue),
     reply: (history, signal) =>
-      streamReply({ apiKey: currentKey() ?? '', model: settings.model, baseURL: AI_ADDRESS, history, signal, memories: settings.useMemory ? memories : null }),
+      streamReply({
+        apiKey: currentKey() ?? '',
+        model: settings.model,
+        baseURL: AI_ADDRESS,
+        history,
+        signal,
+        memories: settings.useMemory ? memories : null,
+        actions: actionTools(hands.powers, database.listCommands())
+      }),
     changeMemory,
+    prepare: (requests, signal) => hands.prepare(requests, signal),
+    question: (plan) => hands.question(plan),
+    decline: (id, said) => hands.decline(id, said),
+    carryOut: (id, answer, signal) => hands.carryOut(id, answer, signal),
     describeError: (error) => {
       console.error('The AI request failed', error)
       return describeAiError(error)
@@ -222,6 +256,53 @@ function createVoice(): void {
     onError: (error) => change({ error }),
     onLive: (live) => send(CHANNELS.live, live)
   })
+}
+
+async function createHands(): Promise<void> {
+  const command = TEST_HANDS
+    ? (JSON.parse(TEST_HANDS) as string[])
+    : process.platform === 'win32'
+      ? [resource('jarvis-hands.exe')]
+      : null
+  possible = command ? ['apps', 'sites', 'files', 'input', 'sound', 'commands'] : ['sites', 'files']
+  const names = { Desktop: 'desktop', Documents: 'documents', Downloads: 'downloads', Pictures: 'pictures', Music: 'music', Videos: 'videos' } as const
+  const testFolders = app.isPackaged ? undefined : process.env['JARVIS_FOLDERS']
+  hands = new Hands({
+    helper: command && new Helper(command),
+    folders: await realFolders((name) => (testFolders ? join(testFolders, name) : app.getPath(names[name]))),
+    database,
+    level: (power) => levelOf(settings, power),
+    openSite: (url) => shell.openExternal(url),
+    openPath: (path) => shell.openPath(path),
+    changed: publish
+  })
+}
+
+/** Sound devices drop out when a laptop sleeps, so let go of the microphone and open it again afterwards. */
+function watchPower(): void {
+  onBattery = powerMonitor.isOnBatteryPower()
+  const battery = (now: boolean) => (): void => {
+    onBattery = now
+    syncSession()
+    publish()
+  }
+  powerMonitor.on('on-battery', battery(true))
+  powerMonitor.on('on-ac', battery(false))
+  powerMonitor.on('suspend', () => {
+    asleep = true
+    session.stop()
+    syncSession()
+    publish()
+  })
+  powerMonitor.on('resume', () =>
+    setTimeout(() => {
+      asleep = false
+      microphoneFailed = false
+      if (facts.error?.source === 'microphone') change({ error: null })
+      syncSession()
+      publish()
+    }, 2000)
+  )
 }
 
 function memoriesChanged(): void {
@@ -380,6 +461,30 @@ function registerHandlers(): void {
     memoriesChanged()
   })
   handle(CHANNELS.decideMemory, (suggestion: MemoryChange, accepted: unknown) => session.decide(suggestion, accepted === true))
+  handle(CHANNELS.decidePlan, (id: unknown, answer: unknown) => {
+    if (answer === 'yes' || answer === 'no' || answer === 'always' || Number.isInteger(answer)) session.decidePlan(Number(id), answer as PlanAnswer)
+  })
+  handle(CHANNELS.undoAction, (id: unknown) => (Number.isInteger(id) ? hands.undo(id as number) : ''))
+  handle(CHANNELS.clearActions, () => {
+    database.clearActions()
+    publish()
+  })
+  handle(CHANNELS.addCommand, (nameInput: unknown, commandInput: unknown): Result => {
+    const name = typeof nameInput === 'string' ? tidy(nameInput) : ''
+    const command = typeof commandInput === 'string' ? commandInput.trim() : ''
+    const check = checkCommand(name, command, database.listCommands())
+    if (check.ok) database.addCommand(name, command)
+    publish()
+    return check
+  })
+  handle(CHANNELS.deleteCommand, (id: unknown) => {
+    if (Number.isInteger(id)) database.deleteCommand(id as number)
+    publish()
+  })
+  handle(CHANNELS.forgetApp, (id: unknown) => {
+    database.forgetApp(String(id))
+    publish()
+  })
   handle(CHANNELS.setApiKey, setApiKey)
   handle(CHANNELS.removeApiKey, () => {
     session.stop()
@@ -421,7 +526,7 @@ function registerHandlers(): void {
   })
 }
 
-function start(): void {
+async function start(): Promise<void> {
   let damagedCopy: string | null
   try {
     ;({ database, damagedCopy } = openDatabase(join(app.getPath('userData'), 'jarvis.db')))
@@ -450,8 +555,10 @@ function start(): void {
   }
 
   stopDictionaryDownload()
+  await createHands()
   createVoice()
   registerHandlers()
+  watchPower()
   guardPermissions(() => window, () => facts.muted)
   openWindow()
   tray = new JarvisTray(
@@ -479,6 +586,7 @@ if (app.requestSingleInstanceLock()) {
     telemetry.stop()
     tray?.destroy()
     voice?.close()
+    hands?.close()
     database?.close()
   })
   // JARVIS lives in the tray, so having no windows is normal.

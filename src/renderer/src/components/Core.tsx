@@ -7,9 +7,11 @@ interface Props {
   isPreview: boolean
   calm: boolean
   activations: number
+  /** Goes up when JARVIS has done something, which gets a pulse too. */
+  lastDone: number
 }
 
-export function Core({ state, isPreview, calm, activations }: Props): React.JSX.Element {
+export function Core({ state, isPreview, calm, activations, lastDone }: Props): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const engine = useRef<CoreEngine | null>(null)
 
@@ -23,7 +25,13 @@ export function Core({ state, isPreview, calm, activations }: Props): React.JSX.
     })
     observer.observe(element)
     created.start()
+    const focus = (): void => created.setThrifty(!document.hasFocus())
+    focus()
+    window.addEventListener('focus', focus)
+    window.addEventListener('blur', focus)
     return () => {
+      window.removeEventListener('focus', focus)
+      window.removeEventListener('blur', focus)
       observer.disconnect()
       created.stop()
     }
@@ -36,6 +44,12 @@ export function Core({ state, isPreview, calm, activations }: Props): React.JSX.
   useEffect(() => {
     if (activations > 0) engine.current?.activate()
   }, [activations])
+
+  const before = useRef(lastDone)
+  useEffect(() => {
+    if (lastDone > before.current) engine.current?.activate()
+    before.current = lastDone
+  }, [lastDone])
 
   return <canvas ref={canvas} className="core" aria-hidden="true" />
 }

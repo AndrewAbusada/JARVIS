@@ -1,6 +1,7 @@
 import { Mic, MicOff, Square, X } from 'lucide-react'
 import type { MicUse } from '@shared/api'
 import { shortcutKeys } from '@shared/shortcut'
+import { ControlPanel } from './components/ControlPanel'
 import { Core } from './components/Core'
 import { HistoryPanel } from './components/HistoryPanel'
 import { LivePanel } from './components/LivePanel'
@@ -18,14 +19,16 @@ const MIC_STATUS: Record<MicUse, string> = {
   test: 'Microphone on for a test'
 }
 
-const PANELS = { live: LivePanel, history: HistoryPanel, memory: MemoryPanel, settings: SettingsPanel }
+const PANELS = { live: LivePanel, history: HistoryPanel, memory: MemoryPanel, control: ControlPanel, settings: SettingsPanel }
 
 export function App(): React.JSX.Element | null {
   const { snapshot, view, preview, activations, setPreview } = useStore()
 
   if (!snapshot) return null
-  const { facts, settings, shortcutActive, micUse, voice, hasApiKey } = snapshot
+  const { facts, settings, shortcutActive, micUse, voice, hasApiKey, savingBattery, control } = snapshot
   const { muted } = facts
+  const waitingForWake = settings.wakeWord && !savingBattery
+  const lastDone = control.log.find((action) => action.outcome === 'done')?.id ?? 0
   const ready = voice.engine === 'ready' && hasApiKey
   const state = preview ?? snapshot.state
   const Panel = PANELS[view]
@@ -43,9 +46,10 @@ export function App(): React.JSX.Element | null {
   else {
     detail = (
       <>
-        {settings.wakeWord && 'Say “Hey Jarvis”'}
-        {settings.wakeWord && shortcutActive && ', or press '}
-        {!settings.wakeWord && (shortcutActive ? 'Press ' : 'Use the Talk button')}
+        {savingBattery && settings.wakeWord && 'Saving battery. '}
+        {waitingForWake && 'Say “Hey Jarvis”'}
+        {waitingForWake && shortcutActive && ', or press '}
+        {!waitingForWake && (shortcutActive ? 'Press ' : 'Use the Talk button')}
         {shortcutActive && shortcutKeys(settings.shortcut).map((key) => <kbd key={key}>{key}</kbd>)}
       </>
     )
@@ -56,7 +60,7 @@ export function App(): React.JSX.Element | null {
       <TitleBar />
       <main>
         <div className="stage">
-          <Core state={state} isPreview={preview !== null} calm={settings.reducedMotion} activations={activations} />
+          <Core state={state} isPreview={preview !== null} calm={settings.reducedMotion} activations={activations} lastDone={lastDone} />
           <SystemReadout />
           <div className="status">
             <p className="state-name" role="status">

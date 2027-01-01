@@ -174,7 +174,7 @@ export function SettingsPanel(): React.JSX.Element | null {
   }
 
   return (
-    <section className="sheet-body settings" aria-labelledby="settings-title">
+    <section className="sheet-body wide" aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
 
       <Group title="Window">
@@ -234,6 +234,12 @@ export function SettingsPanel(): React.JSX.Element | null {
           note="The microphone stays on, and sound never leaves this computer. When this is off, use the shortcut or the Talk button."
           checked={settings.wakeWord}
           onChange={(wakeWord) => update({ wakeWord })}
+        />
+        <Toggle
+          label="Save battery"
+          note="When the laptop is unplugged, stop listening for “Hey Jarvis”. The shortcut and the Talk button still work."
+          checked={settings.saveBattery}
+          onChange={(saveBattery) => update({ saveBattery })}
         />
         <Toggle
           label="Show the window when called"

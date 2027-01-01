@@ -2,6 +2,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { MemoryChange } from '@shared/memory'
+import { actionTools } from '../../src/main/ai/actions'
 import { checkKey, describeAiError, looksLikeKey, streamReply } from '../../src/main/ai'
 import type { Turn } from '../../src/main/voice/session'
 
@@ -28,9 +29,9 @@ async function ask(
   const baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const signal = new AbortController().signal
   try {
-    for await (const text of streamReply({ apiKey: 'AQ.key', model: 'gemini-3.5-flash-lite', baseURL, history, signal, memories: [] })) {
+    for await (const text of streamReply({ apiKey: 'AQ.key', model: 'gemini-3.5-flash-lite', baseURL, history, signal, memories: [], actions: [] })) {
       if (typeof text === 'string') got.text += text
-      else got.changes.push(text)
+      else if ('kind' in text) got.changes.push(text)
     }
   } catch (error) {
     got.problem = describeAiError(error).message
@@ -77,6 +78,21 @@ describe('Gemini', () => {
     )
     expect(got).toMatchObject({ text: 'Lovely.', problem: '', changes: [{ kind: 'add', content: 'You have a dog.' }] })
     expect(got.body.tools[0].functionDeclarations[0].name).toBe('suggest_memory_change')
+  })
+  it('passes on actions, but only ones that were offered', async () => {
+    const call = (name: string, args: object): object => ({ functionCall: { name, args } })
+    const parts = [call('open_app', { name: 'Spotify' }), call('format_disk', {}), call('undo_move', {})]
+    const server = createServer((request, response) => {
+      request.resume().on('end', () => response.end(event({ candidates: [{ content: { parts }, finishReason: 'STOP' }] })))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const got: unknown[] = []
+    const history = [{ role: 'user' as const, content: 'Hi' }]
+    const signal = new AbortController().signal
+    for await (const part of streamReply({ apiKey: 'k', model: 'gemini-3.5-flash-lite', baseURL, history, signal, memories: null, actions: actionTools(['apps', 'files'], []) })) got.push(part)
+    server.close()
+    expect(got).toEqual([{ tool: 'open_app', input: { name: 'Spotify' } }, { tool: 'undo_move', input: {} }])
   })
   it('explains problems in plain words', async () => {
     const quota = (quotaId: string): object => ({ details: [{ violations: [{ quotaId }] }] })

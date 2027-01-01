@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Live } from '@shared/api'
+import type { Plan } from '@shared/actions'
+import type { ActionRequest } from '../../src/main/ai/actions'
+import type { Prepared } from '../../src/main/hands'
 import type { MemoryChange } from '@shared/memory'
 import { installVoiceFiles, voiceFilesReady } from '../../src/main/voice/files'
 import { VoiceSession, type Turn } from '../../src/main/voice/session'
@@ -87,8 +90,9 @@ describe('conversation', () => {
   let live: Live
   let asked: Turn[][]
   let session: VoiceSession
-  let reply: (signal: AbortSignal) => AsyncIterable<string | MemoryChange>
+  let reply: (signal: AbortSignal) => AsyncIterable<string | MemoryChange | ActionRequest>
   let changes: MemoryChange[]
+  let prepared: Prepared = { say: '' }
   let time: number
   const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0)
   const ask = async (text: string): Promise<void> => {
@@ -117,6 +121,13 @@ describe('conversation', () => {
         duck: (quiet) => log.push(`duck:${quiet}`),
         cue: () => log.push('cue'),
         changeMemory: (change) => changes.push(change),
+        prepare: async () => prepared,
+        question: () => 'Should I open Spotify?',
+        decline: (id, said) => log.push(`decline:${id}:${said}`),
+        carryOut: async (id, answer) => {
+          log.push(`do:${id}:${answer}`)
+          return 'Opening Spotify.'
+        },
         reply: (history, signal) => {
           asked.push(history)
           return reply(signal)
@@ -250,6 +261,78 @@ describe('conversation', () => {
     await say('Yes')
     expect(changes).toHaveLength(1)
     expect(asked).toHaveLength(5)
+  })
+  describe('acting on the computer', () => {
+    const plan: Plan = { id: 4, title: 'Open Spotify?', steps: [{ text: 'Open Spotify', detail: '' }], choose: false, clickOnly: false, remember: 'Spotify' }
+    const acted = (): string[] => log.filter((line) => /^(?:do|decline):/.test(line))
+    const say = async (text: string): Promise<void> => {
+      session.hear({ type: 'wake' })
+      session.hear({ type: 'utterance', text, overlapped: false })
+      await settle()
+    }
+    beforeEach(() => {
+      prepared = { plan }
+      reply = async function* () {
+        yield { tool: 'open_app', input: { name: 'Spotify' } }
+      }
+    })
+    it('asks, then acts on a yes', async () => {
+      await say('Open Spotify')
+      expect(live.messages.at(-1)!.content).toBe('Should I open Spotify?')
+      expect(live.plan).toEqual(plan)
+      expect(acted()).toEqual([])
+      await say('Yes.')
+      expect(acted()).toEqual(['do:4:yes'])
+      expect(live.plan).toBeNull()
+      expect(live.messages.at(-1)!.content).toBe('Opening Spotify.')
+      expect(asked).toHaveLength(1)
+    })
+    it('a no, or another question, means no', async () => {
+      await say('Open Spotify')
+      await say('No thanks')
+      await say('Open Spotify')
+      reply = async function* () {
+        yield 'It is three.'
+      }
+      await say('What time is it?')
+      await say('Yes')
+      expect(acted()).toEqual(['decline:4:true', 'decline:4:false'])
+      expect(live.plan).toBeNull()
+    })
+    it('a click approves only the plan on screen, and only once', async () => {
+      await say('Open Spotify')
+      session.decidePlan(3, 'yes')
+      session.decidePlan(4, 'always')
+      session.decidePlan(4, 'yes')
+      await settle()
+      expect(acted()).toEqual(['do:4:always'])
+      expect(live.messages.at(-1)!.content).toBe('Opening Spotify.')
+    })
+    it('a spoken yes is not enough for important things, and old plans expire', async () => {
+      prepared = { plan: { ...plan, clickOnly: true } }
+      await say('Buy it')
+      await say('Yes')
+      expect(acted()).toEqual([])
+      expect(live.messages.at(-1)!.content).toContain('click')
+      time += 3 * 60 * 1000
+      session.decidePlan(4, 'yes')
+      await settle()
+      expect(acted()).toEqual(['decline:4:false'])
+    })
+    it('lets you pick from a list by voice', async () => {
+      prepared = { plan: { ...plan, choose: true, steps: [plan.steps[0]!, plan.steps[0]!] } }
+      await say('Open my essay')
+      await say('Yes')
+      expect(acted()).toEqual([])
+      await say('The second one')
+      expect(acted()).toEqual(['do:4:1'])
+    })
+    it('acts straight away when that is allowed', async () => {
+      prepared = { run: plan }
+      await say('Open Spotify')
+      expect(acted()).toEqual(['do:4:yes'])
+      expect(live.plan).toBeNull()
+    })
   })
   it('a click settles the suggestion on screen, but never a different one', async () => {
     const suggestion: MemoryChange = { kind: 'forget', id: 1, before: 'You have a dog.' }

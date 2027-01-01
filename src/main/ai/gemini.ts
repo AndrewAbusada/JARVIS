@@ -1,5 +1,4 @@
-import { MEMORY_TOOL } from './memory'
-import { Declined, type ReplyRequest, type ToolCall } from './request'
+import { Declined, type ReplyRequest, type Tool, type ToolCall } from './request'
 
 const ADDRESS = 'https://generativelanguage.googleapis.com'
 const TIMEOUT_MS = 60_000
@@ -61,6 +60,9 @@ export async function checkGeminiKey(apiKey: string, model: string, baseURL = AD
   await ask(`${baseURL}/v1beta/models/${model}`, apiKey, AbortSignal.timeout(TIMEOUT_MS))
 }
 
+/** Gemini refuses an empty list of settings, so leave it out. */
+const declare = ({ parameters, ...tool }: Tool): object => (Object.keys(parameters.properties).length ? { ...tool, parameters } : tool)
+
 export async function* streamGemini(request: ReplyRequest): AsyncGenerator<string | ToolCall> {
   const response = await ask(
     `${request.baseURL ?? ADDRESS}/v1beta/models/${request.model}:streamGenerateContent?alt=sse`,
@@ -72,7 +74,7 @@ export async function* streamGemini(request: ReplyRequest): AsyncGenerator<strin
         role: role === 'assistant' ? 'model' : 'user',
         parts: [{ text: content }]
       })),
-      ...(request.useMemory ? { tools: [{ functionDeclarations: [MEMORY_TOOL] }] } : {}),
+      ...(request.tools.length ? { tools: [{ functionDeclarations: request.tools.map(declare) }] } : {}),
       // Quick answers matter most in a spoken conversation.
       generationConfig: { maxOutputTokens: 8000, thinkingConfig: { thinkingLevel: THINKING[request.model] ?? 'low' } }
     }
@@ -85,7 +87,7 @@ export async function* streamGemini(request: ReplyRequest): AsyncGenerator<strin
     const answer = piece.candidates?.[0]
     for (const part of answer?.content?.parts ?? []) {
       if (part.text && !part.thought) yield part.text
-      if (part.functionCall?.name === MEMORY_TOOL.name) yield { input: part.functionCall.args }
+      if (part.functionCall?.name) yield { name: part.functionCall.name, input: part.functionCall.args }
     }
     finished = answer?.finishReason ?? finished
   }

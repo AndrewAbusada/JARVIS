@@ -1,3 +1,4 @@
+import type { ControlData, Plan, PlanAnswer, Power } from './actions'
 import type { Activity, AssistantError, AssistantFacts, AssistantState } from './assistant'
 import type { Memory, MemoryChange } from './memory'
 import type { EditableSettings, Settings } from './settings'
@@ -15,6 +16,11 @@ export interface Snapshot {
   hasApiKey: boolean
   micUse: MicUse
   memories: Memory[]
+  control: ControlData
+  /** What this computer lets JARVIS do at all. */
+  possible: Power[]
+  /** Waiting for "Hey Jarvis" is paused to save the battery. */
+  savingBattery: boolean
   startup: { supported: boolean; enabled: boolean }
 }
 
@@ -39,6 +45,8 @@ export interface Live {
   timing: { ai: number; voice: number } | null
   /** A memory change waiting for a yes or no. */
   suggestion: MemoryChange | null
+  /** Something JARVIS wants to do, waiting for a yes or no. */
+  plan: Plan | null
 }
 
 export interface SpokenChunk {
@@ -74,7 +82,7 @@ export interface Message {
 }
 
 export type Result = { ok: true } | { ok: false; error: string }
-export type View = 'live' | 'history' | 'memory' | 'settings'
+export type View = 'live' | 'history' | 'memory' | 'control' | 'settings'
 
 export const CHANNELS = {
   getSnapshot: 'app:get-snapshot',
@@ -94,6 +102,12 @@ export const CHANNELS = {
   deleteMemory: 'memory:delete',
   clearMemories: 'memory:clear',
   decideMemory: 'memory:decide',
+  decidePlan: 'control:decide',
+  undoAction: 'control:undo',
+  clearActions: 'control:clear-log',
+  addCommand: 'control:add-command',
+  deleteCommand: 'control:delete-command',
+  forgetApp: 'control:forget-app',
   setApiKey: 'ai:set-key',
   removeApiKey: 'ai:remove-key',
   openKeyPage: 'ai:open-key-page',
@@ -139,6 +153,15 @@ export interface JarvisApi {
   clearMemories(): Promise<void>
   /** Answer the suggestion on screen. It is passed back so that a newer one is never approved by mistake. */
   decideMemory(suggestion: MemoryChange, accepted: boolean): Promise<void>
+  /** Answer the plan on screen, by its number. */
+  decidePlan(id: number, answer: PlanAnswer): Promise<void>
+  /** Put moved files back. Returns what happened. */
+  undoAction(id: number): Promise<string>
+  clearActions(): Promise<void>
+  addCommand(name: string, command: string): Promise<Result>
+  deleteCommand(id: number): Promise<void>
+  /** Ask before opening this app again. */
+  forgetApp(id: string): Promise<void>
   /** Checks the key with the chosen model's service, then stores it encrypted. */
   setApiKey(key: string): Promise<Result>
   removeApiKey(): Promise<void>

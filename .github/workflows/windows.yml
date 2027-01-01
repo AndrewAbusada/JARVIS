@@ -8,6 +8,15 @@ permissions:
   contents: read
 
 jobs:
+  # Quick and separate, so that a problem with the Windows helper shows up within a minute or two.
+  hands:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/build-hands.mjs --with-test-window
+      - run: node scripts/test-hands.mjs resources\jarvis-hands.exe
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 35
@@ -34,6 +43,9 @@ jobs:
           $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter JARVIS.exe | Select-Object -First 1
           if (-not $exe) { throw 'The installer did not install JARVIS.exe' }
           node scripts/smoke-installed.mjs $exe.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/build-hands.mjs --with-test-window
+          node scripts/test-hands.mjs "$($exe.DirectoryName)/resources/app.asar.unpacked/resources/jarvis-hands.exe"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:

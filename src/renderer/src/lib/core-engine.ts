@@ -93,6 +93,7 @@ export class CoreEngine {
   private state: AssistantState = 'standby'
   private simulateSound = false
   private calm = false
+  private thrifty = false
   private frame = 0
   private lastTime = 0
   private time = 0
@@ -100,6 +101,8 @@ export class CoreEngine {
   private orbitAngle = 0
   private ripplePhase = 0
   private pulse = 0
+  /** 0 to 1 while the core powers up after JARVIS opens. */
+  private arrival = 0
   private level = 0
   private width = 0
   private height = 0
@@ -116,6 +119,11 @@ export class CoreEngine {
 
   setCalm(calm: boolean): void {
     this.calm = calm
+  }
+
+  /** While another program is in use, a resting core draws half as often, to save power. */
+  setThrifty(thrifty: boolean): void {
+    this.thrifty = thrifty
   }
 
   activate(): void {
@@ -138,8 +146,8 @@ export class CoreEngine {
       this.frame = requestAnimationFrame(loop)
       const elapsed = now - this.lastTime
       // Quiet states do not need the full frame rate, which saves battery.
-      const resting = (this.state === 'standby' || this.state === 'muted' || this.calm) && this.pulse < 0.01
-      if (resting && elapsed < 30) return
+      const resting = (this.state === 'standby' || this.state === 'muted' || this.calm) && this.pulse < 0.01 && this.arrival === 1
+      if (resting && elapsed < (this.thrifty ? 62 : 30)) return
       this.lastTime = now
       this.step(Math.min(0.1, elapsed / 1000))
       this.draw()
@@ -168,6 +176,7 @@ export class CoreEngine {
     this.orbitAngle += dt * this.look.orbit * motion
     this.ripplePhase = (this.ripplePhase + dt * 0.42 * motion) % 1
     this.pulse *= Math.exp(-dt * 2.2)
+    this.arrival = this.calm ? 1 : Math.min(1, this.arrival + dt / 1.5)
 
     if (this.simulateSound || !readBands(this.bands, this.state)) {
       for (let i = 0; i < BANDS; i++) {
@@ -187,10 +196,12 @@ export class CoreEngine {
     if (width < 40 || height < 40) return
     const unitRadius = Math.min(width * 0.27, height * 0.29)
     const breath = this.calm ? 0 : Math.sin(this.time * 0.9) * 0.012
-    const radius = unitRadius * (look.scale + breath + this.level * look.react * 0.07 + this.pulse * 0.1)
+    const grown = 1 - (1 - this.arrival) ** 3
+    const radius = unitRadius * (0.55 + 0.45 * grown) * (look.scale + breath + this.level * look.react * 0.07 + this.pulse * 0.1)
     ctx.save()
     ctx.translate(width / 2, height / 2)
     ctx.globalCompositeOperation = 'lighter'
+    ctx.globalAlpha = grown
     this.drawHalo(unitRadius)
     this.drawRipples(unitRadius)
     this.drawDial(unitRadius)
@@ -267,7 +278,7 @@ export class CoreEngine {
       [1.62, 4, 1.4, -turn * 0.12 + 0.2, 0.26]
     ]
     for (const [size, pieces, line, offset, opacity] of arcs) {
-      const sweep = (TAU / pieces) * Math.min(0.94, look.ring)
+      const sweep = (TAU / pieces) * Math.min(0.94, look.ring) * (1 - (1 - this.arrival) ** 3)
       ctx.lineWidth = line
       ctx.strokeStyle = rgba(look.color, glow * opacity)
       for (let i = 0; i < pieces; i++) {

@@ -1,11 +1,12 @@
+import type { Tool } from './request'
 import { checkMemory, MOST_MEMORIES, tidy, type Memory, type MemoryChange } from '@shared/memory'
 
-export const MEMORY_TOOL = {
+export const MEMORY_TOOL: Tool = {
   name: 'suggest_memory_change',
   description:
     'Suggest adding, replacing or forgetting one lasting memory about the user. The app then asks the user aloud and only makes the change if they say yes.',
   parameters: {
-    type: 'object' as const,
+    type: 'object',
     properties: {
       action: { type: 'string', enum: ['add', 'replace', 'forget'] },
       number: { type: 'integer', description: 'The number of the existing memory. Needed for replace and forget.' },

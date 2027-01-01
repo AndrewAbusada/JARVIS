@@ -143,7 +143,7 @@ test('the voice sample plays, and muting turns the wake word off', async () => {
 for (const { name, model, key } of services) {
   test(`asks before remembering something ${name} suggests`, async () => {
     test.setTimeout(90_000)
-    const ai = await startFakeAi([{ memory: { action: 'replace', number: 1, text: 'You are planning a trip to Canberra.' } }])
+    const ai = await startFakeAi([[{ tool: 'suggest_memory_change', input: { action: 'replace', number: 1, text: 'You are planning a trip to Canberra.' } }]])
     server = ai.server
     await jarvis.launch({ ai: ai.url, voice: true, hear: 'question.wav' })
     const { page } = jarvis
@@ -162,5 +162,31 @@ for (const { name, model, key } of services) {
     await card.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(card).toBeHidden()
     expect(await saved()).toEqual(['You are planning a trip to Canberra.'])
+  })
+}
+
+for (const { name, model, key } of services) {
+  test(`asks before acting on the computer with ${name}, then does it and lists it`, async () => {
+    test.setTimeout(90_000)
+    const ai = await startFakeAi([[{ tool: 'open_app', input: { name: 'Spotify' } }, { tool: 'type_text', input: { text: 'jazz' } }]])
+    server = ai.server
+    await jarvis.launch({ ai: ai.url, voice: true, hear: 'question.wav' })
+    const { page } = jarvis
+    await page.getByLabel('AI model').selectOption(model)
+    await saveKey(key, name)
+    const card = page.getByRole('group', { name: 'Should I do these?' })
+    await expect(card).toContainText('Open Spotify', { timeout: 60_000 })
+    await jarvis.shot(`plan-card-${name.toLowerCase()}`)
+    expect(ai.asked[0]!.system).toContain('open_app')
+    expect(jarvis.handsDid('open')).toEqual([])
+    await card.getByRole('button', { name: 'Do them' }).click()
+    await expect(card).toBeHidden()
+    await expect(page.getByText('All done.')).toBeVisible({ timeout: 20_000 })
+    expect(jarvis.handsDid('open')).toMatchObject([{ app: 'Spotify.App' }])
+    expect(jarvis.handsDid('type')).toMatchObject([{ window: 11, text: 'jazz' }])
+    await page.getByRole('button', { name: 'Control' }).click()
+    await expect(page.locator('.actions [data-outcome="done"]')).toHaveCount(2)
+    await page.waitForTimeout(500)
+    await jarvis.shot(`control-${name.toLowerCase()}`)
   })
 }

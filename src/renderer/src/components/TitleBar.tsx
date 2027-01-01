@@ -1,4 +1,4 @@
-import { AudioLines, Brain, History, SlidersHorizontal } from 'lucide-react'
+import { AudioLines, Brain, History, MousePointerClick, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { View } from '@shared/api'
 import { useStore } from '../lib/store'
@@ -7,6 +7,7 @@ const TABS: { view: View; label: string; Icon: typeof History }[] = [
   { view: 'live', label: 'Live', Icon: AudioLines },
   { view: 'history', label: 'History', Icon: History },
   { view: 'memory', label: 'Memory', Icon: Brain },
+  { view: 'control', label: 'Control', Icon: MousePointerClick },
   { view: 'settings', label: 'Settings', Icon: SlidersHorizontal }
 ]
 

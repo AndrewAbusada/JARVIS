@@ -1,3 +1,5 @@
+import { levelsFor, type Level, type Power } from './actions'
+
 export interface Settings {
   muted: boolean
   shortcut: string
@@ -17,6 +19,15 @@ export interface Settings {
   showOnWake: boolean
   /** Send approved memories along with each question, and let JARVIS suggest new ones. */
   useMemory: boolean
+  /** What JARVIS may do on the computer. */
+  allowApps: string
+  allowSites: string
+  allowFiles: string
+  allowInput: string
+  allowSound: string
+  allowCommands: string
+  /** Stop waiting for "Hey Jarvis" while the laptop runs on its battery. */
+  saveBattery: boolean
   model: string
   voice: string
   /** 1 is normal speed. */
@@ -62,13 +73,41 @@ export const DEFAULT_SETTINGS: Settings = {
   wakeWord: true,
   showOnWake: true,
   useMemory: true,
+  allowApps: 'ask',
+  allowSites: 'ask',
+  allowFiles: 'ask',
+  allowInput: 'ask',
+  allowSound: 'allow',
+  allowCommands: 'ask',
+  saveBattery: false,
   model: MODELS[0].id,
   voice: VOICES[0].id,
   speechRate: 1
 }
 
 const RANGES: Partial<Record<keyof Settings, [number, number]>> = { outputVolume: [0, 1], speechRate: [0.75, 1.4] }
-const CHOICES: Partial<Record<keyof Settings, readonly { id: string }[]>> = { model: MODELS, voice: VOICES }
+const CHOICES: Partial<Record<keyof Settings, readonly { id: string }[]>> = {
+  model: MODELS,
+  voice: VOICES,
+  allowApps: levelsFor('apps'),
+  allowSites: levelsFor('sites'),
+  allowFiles: levelsFor('files'),
+  allowInput: levelsFor('input'),
+  allowSound: levelsFor('sound'),
+  allowCommands: levelsFor('commands')
+}
+
+/** Where each permission is kept. */
+export const POWER_SETTINGS = {
+  apps: 'allowApps',
+  sites: 'allowSites',
+  files: 'allowFiles',
+  input: 'allowInput',
+  sound: 'allowSound',
+  commands: 'allowCommands'
+} as const satisfies Record<Power, keyof Settings>
+
+export const levelOf = (settings: Settings, power: Power): Level => settings[POWER_SETTINGS[power]] as Level
 
 /** Settings the interface may change directly. Mute and the shortcut have their own calls. */
 export type EditableSettings = Omit<Settings, 'muted' | 'shortcut'>

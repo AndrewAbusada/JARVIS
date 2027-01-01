@@ -1,6 +1,7 @@
 import { existsSync, renameSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import type { Conversation, Message } from '@shared/api'
+import type { LoggedAction, SavedCommand } from '@shared/actions'
 import type { Memory } from '@shared/memory'
 import { cleanSettings, DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 
@@ -42,8 +43,32 @@ const MIGRATIONS = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   ) STRICT;
+  `,
+  `
+  CREATE TABLE actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('done', 'failed', 'declined', 'undone')),
+    undo TEXT
+  ) STRICT;
+
+  CREATE TABLE commands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    command TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE approved_apps (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+  ) STRICT;
   `
 ]
+
+/** Older actions are dropped, so the list never grows without end. */
+const KEPT_ACTIONS = 300
 
 export class Database {
   private readonly db: DatabaseSync
@@ -174,6 +199,68 @@ export class Database {
   clearMemories(): void {
     this.db.exec('DELETE FROM memories')
     this.eraseTraces()
+  }
+
+  logAction(
+    action: Pick<LoggedAction, 'text' | 'detail' | 'outcome'> & { undo: { from: string; to: string }[] | null },
+    now = Date.now()
+  ): void {
+    this.db
+      .prepare('INSERT INTO actions (at, text, detail, outcome, undo) VALUES (?, ?, ?, ?, ?)')
+      .run(now, action.text, action.detail, action.outcome, action.undo && JSON.stringify(action.undo))
+    this.db.prepare('DELETE FROM actions WHERE id <= (SELECT MAX(id) FROM actions) - ?').run(KEPT_ACTIONS)
+  }
+
+  /** Newest first. */
+  listActions(): LoggedAction[] {
+    const rows = this.db
+      .prepare('SELECT id, at, text, detail, outcome, undo IS NOT NULL AS canUndo FROM actions ORDER BY id DESC LIMIT 100')
+      .all() as unknown as (LoggedAction & { canUndo: number | boolean })[]
+    return rows.map((row) => ({ ...row, canUndo: Boolean(row.canUndo) }))
+  }
+
+  movesOf(actionId: number): { from: string; to: string }[] | null {
+    const row = this.db.prepare('SELECT undo FROM actions WHERE id = ?').get(actionId) as { undo: string | null } | undefined
+    return row?.undo ? (JSON.parse(row.undo) as { from: string; to: string }[]) : null
+  }
+
+  /** The latest action that moved files and has not been undone. */
+  lastMoves(): number | null {
+    const row = this.db.prepare('SELECT MAX(id) AS id FROM actions WHERE undo IS NOT NULL').get() as { id: number | null }
+    return row.id
+  }
+
+  markUndone(actionId: number): void {
+    this.db.prepare("UPDATE actions SET undo = NULL, outcome = 'undone' WHERE id = ?").run(actionId)
+  }
+
+  clearActions(): void {
+    this.db.exec('DELETE FROM actions')
+    this.eraseTraces()
+  }
+
+  listCommands(): SavedCommand[] {
+    return this.db.prepare('SELECT id, name, command FROM commands ORDER BY name').all() as unknown as SavedCommand[]
+  }
+
+  addCommand(name: string, command: string): void {
+    this.db.prepare('INSERT INTO commands (name, command) VALUES (?, ?)').run(name, command)
+  }
+
+  deleteCommand(id: number): void {
+    this.db.prepare('DELETE FROM commands WHERE id = ?').run(id)
+  }
+
+  listApprovedApps(): { id: string; name: string }[] {
+    return this.db.prepare('SELECT id, name FROM approved_apps ORDER BY name').all() as unknown as { id: string; name: string }[]
+  }
+
+  approveApp(id: string, name: string): void {
+    this.db.prepare('INSERT INTO approved_apps (id, name) VALUES (?, ?) ON CONFLICT (id) DO NOTHING').run(id, name)
+  }
+
+  forgetApp(id: string): void {
+    this.db.prepare('DELETE FROM approved_apps WHERE id = ?').run(id)
   }
 
   /** Recent changes also sit in a side file for a while. Empty it, so that deleted means gone. */

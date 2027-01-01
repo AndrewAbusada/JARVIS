@@ -18,7 +18,7 @@ export function MemoryCard({ suggestion }: { suggestion: MemoryChange }): React.
   const decide = (accepted: boolean): void => void window.jarvis.decideMemory(suggestion, accepted)
   const forgetting = suggestion.kind === 'forget'
   return (
-    <div className="memory-card" role="group" aria-label={CARD_TITLES[suggestion.kind]}>
+    <div className="ask-card" role="group" aria-label={CARD_TITLES[suggestion.kind]}>
       <h3>{CARD_TITLES[suggestion.kind]}</h3>
       {suggestion.kind === 'replace' && <p className="old">{suggestion.before}</p>}
       <p>{forgetting ? suggestion.before : suggestion.content}</p>
@@ -55,7 +55,7 @@ function MemoryForm(props: {
   }
 
   return (
-    <form className="memory-form" onSubmit={save}>
+    <form className="text-form" onSubmit={save}>
       <textarea
         aria-label={props.label}
         placeholder="You prefer short answers."

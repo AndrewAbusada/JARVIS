@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,8 @@ const SHOTS = 'test-results/screens'
 /** One running copy of the app with its own empty data folder. */
 export class Jarvis {
   readonly data = mkdtempSync(join(tmpdir(), 'jarvis-e2e-'))
+  /** Everything the stand-in for Windows was asked to do. */
+  readonly handsLog = join(this.data, 'hands.log')
   app!: ElectronApplication
   page!: Page
 
@@ -22,6 +24,8 @@ export class Jarvis {
         ...(process.env as Record<string, string>),
         JARVIS_USER_DATA: this.data,
         JARVIS_VOICE_DIR: options.voice ? resolve('.voice-cache') : join(this.data, 'voice'),
+        JARVIS_HANDS: JSON.stringify([process.execPath, resolve('tests/fixtures/fake-hands.mjs'), this.handsLog]),
+        JARVIS_FOLDERS: join(this.data, 'home'),
         JARVIS_AI_URL: options.ai ?? 'http://127.0.0.1:9'
       }
     })
@@ -40,6 +44,12 @@ export class Jarvis {
         shouldReEncrypt: false
       })
     })
+  }
+
+  handsDid(what: string): Record<string, unknown>[] {
+    if (!existsSync(this.handsLog)) return []
+    const lines = readFileSync(this.handsLog, 'utf8').trim().split('\n')
+    return lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((request) => request['do'] === what)
   }
 
   windowState(): Promise<{ visible: boolean; onTop: boolean }> {
@@ -75,7 +85,7 @@ export const CLAUDE_KEY = 'sk-ant-test-0123456789'
 export const GEMINI_KEY = 'AQ.test-0123456789'
 
 /** Stands in for both AI services. It speaks their streaming formats and records what it was asked. */
-export async function startFakeAi(replies: (string | { memory: object })[]): Promise<{ url: string; asked: AskedAi[]; server: Server }> {
+export async function startFakeAi(replies: (string | { tool: string; input: object }[])[]): Promise<{ url: string; asked: AskedAi[]; server: Server }> {
   const asked: AskedAi[] = []
   const server = createServer(async (request, response) => {
     const gemini = request.url!.startsWith('/v1beta/')
@@ -106,7 +116,7 @@ export async function startFakeAi(replies: (string | { memory: object })[]): Pro
     asked.push(question)
     const reply = replies[asked.length - 1] ?? 'No more replies.'
     const words = typeof reply === 'string' ? reply.split(/(?<= )/) : []
-    const memory = typeof reply === 'string' ? null : reply.memory
+    const tools = typeof reply === 'string' ? [] : reply
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 15))
     if (gemini) {
@@ -115,8 +125,8 @@ export async function startFakeAi(replies: (string | { memory: object })[]): Pro
         response.write(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text }] }, ...finish }] })}\r\n\r\n`)
         await pause()
       }
-      if (memory) {
-        const parts = [{ functionCall: { name: 'suggest_memory_change', args: memory } }]
+      if (tools.length) {
+        const parts = tools.map(({ tool, input }) => ({ functionCall: { name: tool, args: input } }))
         response.write(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] })}\r\n\r\n`)
       }
       response.end()
@@ -136,12 +146,13 @@ export async function startFakeAi(replies: (string | { memory: object })[]): Pro
       await pause()
     }
     send('content_block_stop', { index: 0 })
-    if (memory) {
-      send('content_block_start', { index: 1, content_block: { type: 'tool_use', id: 'toolu_1', name: 'suggest_memory_change', input: {} } })
-      send('content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify(memory) } })
-      send('content_block_stop', { index: 1 })
-    }
-    send('message_delta', { delta: { stop_reason: memory ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } })
+    tools.forEach(({ tool, input }, i) => {
+      const index = i + 1
+      send('content_block_start', { index, content_block: { type: 'tool_use', id: `toolu_${index}`, name: tool, input: {} } })
+      send('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } })
+      send('content_block_stop', { index })
+    })
+    send('message_delta', { delta: { stop_reason: tools.length ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } })
     send('message_stop', {})
     response.end()
   })

@@ -144,6 +144,7 @@ main {
 }
 
 .app[data-view='history'] main,
+.app[data-view='control'] main,
 .app[data-view='settings'] main {
   grid-template-columns: minmax(0, 1fr) 460px;
 }
@@ -312,7 +313,7 @@ main {
   animation: arrive 420ms var(--ease);
 }
 
-.settings {
+.wide {
   width: 459px;
 }
 
@@ -717,7 +718,7 @@ select {
 }
 
 /* Memory */
-.memory-card {
+.ask-card {
   display: grid;
   gap: 10px;
   margin: 0 0 24px;
@@ -728,12 +729,12 @@ select {
   overflow-wrap: anywhere;
 }
 
-.memory-card h3 {
+.ask-card h3 {
   font: 500 15px/1.4 var(--display);
   color: var(--cyan);
 }
 
-.memory-card .old {
+.ask-card .old {
   color: var(--muted-text);
   text-decoration: line-through;
 }
@@ -742,13 +743,14 @@ select {
   margin: 12px 0 18px;
 }
 
-.memory-form {
+.text-form {
   display: grid;
   gap: 10px;
   margin-bottom: 20px;
 }
 
-.memory-form textarea {
+.text-form textarea,
+.text-form input {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--line-strong);
@@ -773,6 +775,187 @@ select {
   overflow-wrap: anywhere;
 }
 
-.memories .memory-form {
+.memories .text-form {
   margin: 0;
+}
+
+/* Control */
+.ask-card {
+  animation: appear 380ms var(--ease);
+}
+
+.messages li {
+  animation: appear 320ms var(--ease);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.button.solid {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+
+.button.solid:hover:not(:disabled) {
+  background: #4b8eff;
+}
+
+.steps,
+.options,
+.actions,
+.chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.steps:not([data-single]) {
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.detail {
+  color: var(--muted-text);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code {
+  font-family: Consolas, 'Cascadia Mono', monospace;
+}
+
+.options li + li {
+  margin-top: 8px;
+}
+
+.options button {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgb(16 48 80 / 0.5);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.options button:hover {
+  border-color: var(--cyan);
+}
+
+.options strong {
+  display: block;
+  font-weight: 600;
+}
+
+.options span {
+  color: var(--muted-text);
+  font-size: 13px;
+}
+
+select.short {
+  width: 110px;
+  flex: none;
+}
+
+.before {
+  margin: 6px 0 4px;
+}
+
+.after {
+  margin-top: 12px;
+}
+
+.actions {
+  margin-bottom: 16px;
+}
+
+.actions li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.actions li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.actions .detail {
+  max-height: 96px;
+  overflow: auto;
+}
+
+.actions svg {
+  flex: none;
+  margin-top: 4px;
+}
+
+.actions .button svg {
+  margin-top: 0;
+}
+
+.actions [data-outcome='done'] > svg {
+  color: var(--cyan);
+}
+
+.actions [data-outcome='failed'] > svg {
+  color: var(--amber);
+}
+
+.actions [data-outcome='declined'] > svg,
+.actions [data-outcome='undone'] > svg {
+  color: var(--muted-text);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chips li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+}
+
+.chips button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted-text);
+  cursor: pointer;
+}
+
+.chips button:hover {
+  color: var(--text);
+}
+
+.text-form input {
+  height: 36px;
 }

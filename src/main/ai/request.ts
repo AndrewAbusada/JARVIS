@@ -1,7 +1,16 @@
 import type { Turn } from '../voice/session'
 
-/** The AI asked to use the memory tool. */
+/** Something the AI may ask the app to do. */
+export interface Tool {
+  name: string
+  description: string
+  /** A JSON schema. */
+  parameters: { type: 'object'; properties: Record<string, object>; required: string[] }
+}
+
+/** The AI asked to use a tool. */
 export interface ToolCall {
+  name: string
   input: unknown
 }
 
@@ -12,8 +21,7 @@ export interface ReplyRequest {
   baseURL?: string
   instructions: string
   history: Turn[]
-  /** Whether the AI may suggest changes to memory. */
-  useMemory: boolean
+  tools: Tool[]
   signal: AbortSignal
 }
 

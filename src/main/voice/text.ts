@@ -87,10 +87,23 @@ const POLITE = '(?: (?:please|thanks|thank you|jarvis))*'
 /** A clear yes and nothing else. Anything longer could mean something different. */
 export const isYes = (text: string): boolean =>
   new RegExp(
-    `^(?:(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|of course|definitely)(?: (?:do|sure|do it|do that|go ahead|save it|save that|remember it|remember that|you should|you can|that's right))?|do it|go ahead|please do|save it|remember it|remember that|that's right|correct)${POLITE}$`
+    `^(?:(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|of course|definitely)(?: (?:do|sure|do it|do that|go ahead|save it|save that|remember it|remember that|you should|you can|that's right|open it|close it|move it|type it|click it|run it|do them))?|do it|do that|go ahead|go for it|please do|open it|close it|move it|type it|save it|remember it|remember that|that's right|correct)${POLITE}$`
   ).test(plainly(text))
 
 export const isNo = (text: string): boolean =>
   new RegExp(
-    `^(?:(?:no|nope|nah)(?: (?:don't|don't do that|don't save it|don't save that|don't remember that|leave it|you shouldn't))?|don't|don't do that|don't save it|don't save that|don't remember that)${POLITE}$`
+    `^(?:(?:no|nope|nah)(?: (?:don't|don't do that|don't save it|don't save that|don't remember that|leave it|you shouldn't|cancel|cancel that|stop))?|cancel|cancel that|never mind|don't|don't do that|don't save it|don't save that|don't remember that)${POLITE}$`
   ).test(plainly(text))
+
+const PLACES = [/\b(?:first|one|1|1st|top)\b/, /\b(?:second|two|2|2nd)\b/, /\b(?:third|three|3|3rd)\b/, /\b(?:fourth|four|4|4th)\b/, /\b(?:fifth|five|5|5th)\b/]
+
+/** Which one of a short list was meant, counted from 0. Null when it is not clearly a choice. */
+export function pickedFrom(text: string, count: number): number | null {
+  const said = plainly(text)
+  // "The second one" has two number words in it, but means one thing.
+  const short = said.replace(/^(?:um |uh |i want |i'd like |open |pick |choose |number |option |it's |that's )+/, '').replace(/^the /, '').replace(/(?<=\w) (?:one|file|option)\b/, '').replace(/ please$/, '')
+  if (short.split(' ').length > 2) return null
+  if (/^(?:last|bottom)$/.test(short)) return count - 1
+  const picked = PLACES.findIndex((place) => place.test(short))
+  return picked >= 0 && picked < count ? picked : null
+}

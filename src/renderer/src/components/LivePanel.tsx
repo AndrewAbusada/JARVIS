@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Message } from '@shared/api'
 import { useStore } from '../lib/store'
+import { PlanCard } from './ControlPanel'
 import { MemoryCard } from './MemoryPanel'
 import { SetupPanel } from './SetupPanel'
 
@@ -52,6 +53,7 @@ export function LivePanel(): React.JSX.Element {
         </p>
       )}
       {live.suggestion && <MemoryCard key={JSON.stringify(live.suggestion)} suggestion={live.suggestion} />}
+      {live.plan && <PlanCard key={live.plan.id} plan={live.plan} />}
       <div ref={end} />
     </section>
   )
