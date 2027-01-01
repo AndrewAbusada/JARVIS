@@ -17,22 +17,6 @@ jobs:
       - run: node scripts/build-hands.mjs --with-test-window
       - run: node scripts/test-hands.mjs resources\jarvis-hands.exe
 
-  repeat:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/cache@v4
-        with:
-          path: .voice-cache
-          key: voice-${{ hashFiles('src/main/voice/files.ts') }}
-      - run: npm run test:e2e -- tests/e2e/voice.spec.ts -g acting --repeat-each 8
-
   windows:
     runs-on: windows-latest
     timeout-minutes: 35

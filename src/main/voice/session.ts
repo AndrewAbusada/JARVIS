@@ -80,6 +80,7 @@ export class VoiceSession {
   private suggestion: MemoryChange | null = null
   private plan: Plan | null = null
   private planMadeAt = 0
+  private planTimer: NodeJS.Timeout | undefined
   /** What JARVIS just asked about, so the next words may be the answer. */
   private asked: 'memory' | 'plan' | null = null
 
@@ -245,8 +246,7 @@ export class VoiceSession {
     } else if (isGoodbye(request)) {
       this.wait()
     } else {
-      // Talking about something else means no.
-      this.dropPlan(false)
+      // A later "yes" could mean anything, but the card stays for a click: this may only have been the TV.
       void this.answer(request)
     }
     this.publish()
@@ -386,6 +386,8 @@ export class VoiceSession {
       if (this.current !== reply) return
       const add = (text: string): void => write(`${shown === null ? '' : ' '}${text}`)
       if (requests.length > 0) {
+        // Only the newest request can be approved.
+        this.dropPlan(false)
         const prepared = await this.parts.prepare(requests, reply.stop.signal)
         if (this.current !== reply) return
         if ('say' in prepared) add(prepared.say)
@@ -396,6 +398,8 @@ export class VoiceSession {
         } else {
           this.plan = prepared.plan
           this.planMadeAt = this.now()
+          clearTimeout(this.planTimer)
+          this.planTimer = setTimeout(() => this.plan === prepared.plan && this.dropPlan(false), PLAN_MS)
           this.asked = 'plan'
           add(this.parts.question(prepared.plan))
         }

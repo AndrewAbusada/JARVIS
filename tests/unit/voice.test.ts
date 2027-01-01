@@ -287,7 +287,7 @@ describe('conversation', () => {
       expect(live.messages.at(-1)!.content).toBe('Opening Spotify.')
       expect(asked).toHaveLength(1)
     })
-    it('a no, or another question, means no', async () => {
+    it('a no means no, and a yes after another question does not count', async () => {
       await say('Open Spotify')
       await say('No thanks')
       await say('Open Spotify')
@@ -296,8 +296,12 @@ describe('conversation', () => {
       }
       await say('What time is it?')
       await say('Yes')
-      expect(acted()).toEqual(['decline:4:true', 'decline:4:false'])
+      expect(acted()).toEqual(['decline:4:true'])
+      // It can still be clicked for a while.
+      expect(live.plan).toEqual(plan)
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
       expect(live.plan).toBeNull()
+      expect(acted()).toEqual(['decline:4:true', 'decline:4:false'])
     })
     it('a click approves only the plan on screen, and only once', async () => {
       await say('Open Spotify')
