@@ -6,12 +6,13 @@ import { applyFacts, deriveState, type AssistantError, type AssistantFacts } fro
 import { checkMemory, MOST_MEMORIES, tidy, type Memory, type MemoryChange } from '@shared/memory'
 import { AI_SERVICES, cleanSettings, levelOf, serviceFor, type AiService, type Settings } from '@shared/settings'
 import { isValidAccelerator, shortcutKeys } from '@shared/shortcut'
-import { checkKey, describeAiError, looksLikeKey, streamReply, warmUp } from './ai'
+import { checkKey, describeAiError, describeScreen, looksLikeKey, streamReply, warmUp } from './ai'
 import { actionTools } from './ai/actions'
 import { Hands, controlData, realFolders } from './hands'
 import { Helper } from './hands/helper'
 import { openDatabase, type Database } from './database'
 import { TelemetryMonitor } from './telemetry'
+import { aimAtScreen } from './screen'
 import { JarvisTray } from './tray'
 import { VoiceService } from './voice/service'
 import { VoiceSession } from './voice/session'
@@ -264,7 +265,7 @@ async function createHands(): Promise<void> {
     : process.platform === 'win32'
       ? [resource('jarvis-hands.exe')]
       : null
-  possible = command ? ['apps', 'sites', 'files', 'input', 'sound', 'commands'] : ['sites', 'files']
+  possible = command ? ['apps', 'sites', 'files', 'input', 'screen', 'sound', 'commands'] : ['sites', 'files', 'screen']
   const names = { Desktop: 'desktop', Documents: 'documents', Downloads: 'downloads', Pictures: 'pictures', Music: 'music', Videos: 'videos' } as const
   const testFolders = app.isPackaged ? undefined : process.env['JARVIS_FOLDERS']
   hands = new Hands({
@@ -274,6 +275,25 @@ async function createHands(): Promise<void> {
     level: (power) => levelOf(settings, power),
     openSite: (url) => shell.openExternal(url),
     openPath: (path) => shell.openPath(path),
+    lookAtScreen: () => {
+      const picture = aimAtScreen(() => window)
+      // Settled when the person is asked, so that the picture goes where the question said.
+      const { model } = settings
+      const service = serviceFor(model)
+      return {
+        company: AI_SERVICES[service].company,
+        look: async (question, signal) => {
+          try {
+            const image = await picture()
+            signal.throwIfAborted()
+            return await describeScreen({ apiKey: apiKeys[service] ?? '', model, baseURL: AI_ADDRESS, image, question, signal })
+          } catch (error) {
+            if (!signal.aborted) console.error('Looking at the screen failed', error)
+            throw new Error(describeAiError(error).message)
+          }
+        }
+      }
+    },
     changed: publish
   })
 }

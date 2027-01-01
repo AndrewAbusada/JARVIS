@@ -47,7 +47,12 @@ const TOOLS: Record<Power, (commands: SavedCommand[]) => Tool[]> = {
       keys: text('One key such as "enter", "tab", "escape", "space" or "pagedown", or a common shortcut such as "ctrl+c".')
     }),
     tool('click', 'Click a button, link, tab, box or menu item in the window the user was using.', {
-      name: text('The words on it, such as "Reply". You cannot see the screen, so use the words the user said.')
+      name: text('The words on it, such as "Reply". Use the words the user said.')
+    })
+  ],
+  screen: () => [
+    tool('look_at_screen', 'See one picture of the screen and answer a question about it. The app asks the user first, and then you answer.', {
+      question: text('What the user wants to know, as one full question that makes sense by itself, such as "What does this error message mean?"')
     })
   ],
   sound: () => [
@@ -68,8 +73,9 @@ export function actionTools(powers: Power[], commands: SavedCommand[]): Tool[] {
 
 /** What the AI is told about controlling the computer. */
 export function actionInstructions(tools: Tool[]): string {
+  const sees = tools.some(({ name }) => name === 'look_at_screen')
   const limits =
-    'You cannot see the screen, read what is in files, read web pages, get live information such as weather or news, or set reminders. If asked for one of these, say so briefly and help in the way you can, such as by opening a page that has it. Never claim to have done something you did not do.'
+    `${sees ? 'You only see the screen by calling look_at_screen. Call it whenever the answer depends on what is on screen now, such as "what am I looking at", "what does this say" or "help me with this", and again for a follow-up about the screen. You cannot' : 'You cannot see the screen,'} read what is in files, read web pages, get live information such as weather or news, or set reminders. If asked for one of these, say so briefly and help in the way you can, such as by opening a page that has it. Never claim to have done something you did not do.`
   if (tools.length === 0) {
     return `You can only talk right now. Controlling the computer is turned off, and the user can turn it on in the Control tab. ${limits}`
   }

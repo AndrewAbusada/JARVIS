@@ -12,7 +12,8 @@ A personal AI desktop assistant for Windows 11.
 - Say "Remember that...", and JARVIS asks before saving it. Say yes or no, or click. The Memory tab lets you review, add, edit, delete and clear memories, or turn memory off.
 - Ask JARVIS to open or close apps, open websites, find, open, move or tidy files, type, press keys, click buttons by name, change the volume, or lock the screen. It asks first: say yes or no, or click. Moved files can be put back.
 - The Control tab sets what JARVIS may do, lists everything it did, and holds your own saved commands.
-- JARVIS can't see your screen, read what is in your files, or delete files.
+- Ask "What am I looking at?" or "What does this error mean?" JARVIS asks first, then sends one picture of that screen to the AI you chose and tells you. The picture is not kept on your computer. On Gemini's free plan, Google may use it and people there may see it, so close anything private first.
+- JARVIS can't watch your screen, open and read your files, or delete files.
 - The microphone status is always on screen, and Mute cuts the microphone off.
 - Runs in the system tray, opens with Ctrl + Alt + J, and can start with Windows.
 - Five British voices, speaking speed, volume, and microphone and speaker choice.

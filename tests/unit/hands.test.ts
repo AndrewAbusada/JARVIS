@@ -88,7 +88,7 @@ describe('hands', () => {
     root = mkdtempSync(join(tmpdir(), 'jarvis-hands-'))
     for (const name of ['Desktop', 'Documents', 'Downloads']) mkdirSync(inside(name))
     database = new Database(inside('jarvis.db'))
-    levels = { apps: 'ask', sites: 'ask', files: 'ask', input: 'ask', sound: 'allow', commands: 'ask' }
+    levels = { apps: 'ask', sites: 'ask', files: 'ask', input: 'ask', screen: 'ask', sound: 'allow', commands: 'ask' }
     asked = []
     opened = []
     answers = {
@@ -111,6 +111,7 @@ describe('hands', () => {
       level: (power) => levels[power],
       openSite: async (url) => void opened.push(url),
       openPath: async (path) => (opened.push(path), ''),
+      lookAtScreen: () => ({ company: 'Google', look: async (question) => (opened.push(question), 'It is a recipe for bread.') }),
       changed: () => {}
     })
   })
@@ -119,6 +120,24 @@ describe('hands', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
+  it('looks at the screen only after a yes, and never with a password manager open', async () => {
+    const question = { question: 'What am I looking at?' }
+    levels.screen = 'allow'
+    const plan = await planFor(['look_at_screen', question])
+    expect(hands.question(plan)).toBe('Should I look at your screen?')
+    expect(plan.steps[0]!.detail).toContain('goes to Google')
+    expect(opened).toEqual([])
+    expect(await hands.carryOut(plan.id, 'yes', signal)).toBe('It is a recipe for bread.')
+    expect(opened).toEqual(['What am I looking at?'])
+
+    const late = await planFor(['look_at_screen', question])
+    answers['windows'] = [{ handle: 8, app: 'Google Chrome', file: 'chrome', title: 'Bitwarden Web vault', minimized: false }]
+    expect(await hands.carryOut(late.id, 'yes', signal)).toContain('password manager')
+    expect(await ask(['look_at_screen', question])).toEqual({ say: expect.stringContaining('password manager') })
+    levels.screen = 'off'
+    expect(await ask(['look_at_screen', question])).toEqual({ say: expect.stringContaining('turned off') })
+    expect(opened).toHaveLength(1)
+  })
   it('asks before opening an app, and remembers "always"', async () => {
     const plan = await planFor(['open_app', { name: 'spotify' }])
     expect(hands.question(plan)).toBe('Should I open spotify?')
@@ -137,7 +156,7 @@ describe('hands', () => {
     await planFor(['close_app', { name: 'Notepad' }])
   })
   it('does nothing that is turned off, even if the AI asks', async () => {
-    levels = { apps: 'off', sites: 'off', files: 'off', input: 'off', sound: 'off', commands: 'off' }
+    levels = { apps: 'off', sites: 'off', files: 'off', input: 'off', screen: 'off', sound: 'off', commands: 'off' }
     for (const request of [['open_app', { name: 'Spotify' }], ['open_website', { url: 'a.com' }], ['tidy_folder', { folder: 'Downloads' }], ['type_text', { text: 'x' }], ['sound_or_lock', { action: 'next' }], ['run_saved_command', { name: 'x' }]] as [string, Record<string, unknown>][]) {
       expect(await ask(request)).toEqual({ say: 'That is turned off. You can change it in the Control tab.' })
     }

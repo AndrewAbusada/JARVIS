@@ -61,15 +61,16 @@ AI -> tool request -> checks and permission (src/main/hands) -> question -> yes 
 
 - The AI can only *request* an action. The app checks it, works out exactly what it means, and asks with its own words. The interface sends back only the number of the plan and the answer, so neither side can swap in something else.
 - `jarvis-hands.exe` does the few things that need Windows itself: listing and opening Start menu apps, windows, keys and clicks. It is small, built from source by the C# compiler that comes with Windows, and ends with JARVIS.
-- Clicking uses the names that screen readers use, so no pictures of the screen are taken. Two things with the same name means no click.
+- Clicking uses the names that screen readers use, not pictures. Two things with the same name means no click.
 - File names, window names and command output stay on this computer. JARVIS says "I found 3, which one?" because what it says aloud becomes part of the conversation the AI sees.
+- A picture of the screen is taken only after a yes, every time (`src/main/screen.ts`). It shows the screen the person was using when they asked, without JARVIS's own window, goes only to the chosen AI, and is never saved. It is refused while a password manager is open. That request has no tools, so words on the screen can't make JARVIS do anything.
 - Programs that control Windows or hold passwords always ask before opening, and JARVIS never types or clicks in them or in password boxes. Clicks that buy, delete, submit or confirm need a click, not a spoken yes.
 - Only documents are opened, never files that would run. Moves never overwrite. Nothing is deleted.
 
 ## Safety rules in place now
 
 - The interface runs in a sandbox. It can't open web pages or new windows, or load outside scripts.
-- Only the microphone and speaker choice can be used. Camera, screen, location and the rest are refused.
+- Only the microphone and speaker choice can be used. The interface is refused the camera, screen, location and the rest.
 - The AI key is encrypted by Windows and never reaches the interface. The installed app sends each key only to its own service, api.anthropic.com or generativelanguage.googleapis.com.
 - Voice files are checked against a known fingerprint before use.
 - Muting releases the microphone and refuses new requests for it until you unmute.

@@ -192,3 +192,59 @@ for (const { name, model, key } of services) {
     await jarvis.shot(`control-${name.toLowerCase()}`)
   })
 }
+
+for (const { name, model, key } of services) {
+  test(`looks at the screen with ${name} only after a yes, and leaves itself out of the picture`, async () => {
+    test.setTimeout(90_000)
+    const ai = await startFakeAi([[{ tool: 'look_at_screen', input: { question: 'What am I looking at?' } }], 'You are looking at a plain green window.'])
+    server = ai.server
+    await jarvis.launch({ ai: ai.url, voice: true, hear: 'question.wav' })
+    const { page } = jarvis
+    await page.getByLabel('AI model').selectOption(model)
+    await saveKey(key, name)
+    const card = page.getByRole('group', { name: 'Look at your screen?' })
+    await expect(card).toContainText('goes to', { timeout: 60_000 })
+    await jarvis.shot(`screen-card-${name.toLowerCase()}`)
+    // Something to look at, behind JARVIS.
+    await jarvis.app.evaluate(async ({ BrowserWindow, screen }) => {
+      const own = BrowserWindow.getAllWindows()[0]!
+      const green = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, show: false, backgroundColor: '#00ff00' })
+      await green.loadURL('data:text/html,<body style="background:%2300ff00">')
+      green.showInactive()
+      own.setAlwaysOnTop(true)
+      own.moveTop()
+    })
+    expect(ai.asked).toHaveLength(1)
+    await card.getByRole('button', { name: 'Yes, do it' }).click()
+    await expect(page.getByText('You are looking at a plain green window.')).toBeVisible({ timeout: 20_000 })
+    const [, look] = ai.asked
+    expect(look!.messages).toEqual([{ role: 'user', content: 'What am I looking at?' }])
+    expect(look!.tools).toBeUndefined()
+    const seen = await jarvis.app.evaluate(({ BrowserWindow, nativeImage, screen }, data) => {
+      const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
+      const { width, height } = image.getSize()
+      const display = screen.getPrimaryDisplay().bounds
+      const own = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith('file:'))!.getBounds()
+      const pixels = image.toBitmap()
+      // Counts green dots inside JARVIS's own window, and on the whole screen.
+      let inside = 0, insideGreen = 0, green = 0
+      for (let y = 0; y < height; y += 4) {
+        for (let x = 0; x < width; x += 4) {
+          const at = (y * width + x) * 4
+          const isGreen = pixels[at + 1]! > 200 && pixels[at]! < 80 && pixels[at + 2]! < 80
+          const realX = (x / width) * display.width, realY = (y / height) * display.height
+          if (isGreen) green++
+          if (realX > own.x + 20 && realX < own.x + own.width - 20 && realY > own.y + 20 && realY < own.y + own.height - 20) {
+            inside++
+            if (isGreen) insideGreen++
+          }
+        }
+      }
+      return { width, height, own, display, green, inside, insideGreen }
+    }, look!.image!)
+    console.log('The picture:', JSON.stringify(seen))
+    expect(seen.width).toBeGreaterThan(600)
+    if (process.platform === 'win32') expect(seen.insideGreen / seen.inside).toBeGreaterThan(0.95)
+    else expect(seen.green).toBeGreaterThan(0)
+  })
+}

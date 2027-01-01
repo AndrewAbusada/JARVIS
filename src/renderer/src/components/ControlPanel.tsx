@@ -153,8 +153,8 @@ export function ControlPanel(): React.JSX.Element | null {
           </div>
         ))}
         <p className="note after">
-          JARVIS never types or clicks in password boxes, password managers, or programs that control Windows. File names, window names and what is on
-          your screen are not sent to the AI. What you say is.
+          JARVIS never types or clicks in password boxes, password managers, or programs that control Windows. File names and window names are not
+          sent to the AI. What you say is, and a picture of your screen when you say yes to it.
         </p>
       </fieldset>
 

@@ -7,6 +7,10 @@ const SENSITIVE =
 export const isSensitive = (name: string): boolean => SENSITIVE.test(name)
 export const isSensitiveWindow = ({ app, file }: OpenWindow): boolean => isSensitive(app) || isSensitive(file)
 
+/** Programs that show passwords. No picture of the screen is taken while one is open on it. */
+const SECRETS = /\b(?:credential\w*|1password|keepass\w*|bitwarden|lastpass|dashlane|nordpass|proton pass|authenticator)\b/i
+export const showsSecrets = ({ app, file, title }: OpenWindow): boolean => [app, file, title].some((name) => SECRETS.test(name))
+
 /** Things on a screen that cost money or cannot be taken back. A spoken yes is not enough for these. */
 const CONSEQUENTIAL =
   /\b(?:buy|pay|purchase|order|checkout|check out|subscribe|donate|transfer|send money|withdraw|sell|trade|bid|delete|remove|erase|discard|uninstall|format|reset|wipe|empty|deactivate|close account|unsubscribe|sign|agree|accept|confirm|authorize|allow|approve|publish|post|submit)\b/i

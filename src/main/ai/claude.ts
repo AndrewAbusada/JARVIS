@@ -28,7 +28,16 @@ export async function* streamClaude(options: ReplyRequest): AsyncGenerator<strin
       ...(options.tools.length
         ? { tools: options.tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })) }
         : {}),
-      messages: options.history
+      messages: options.history.map(({ role, content }, i) => ({
+        role,
+        content:
+          options.image && i === options.history.length - 1
+            ? [
+                { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: options.image } },
+                { type: 'text' as const, text: content }
+              ]
+            : content
+      }))
     },
     { signal: options.signal }
   )

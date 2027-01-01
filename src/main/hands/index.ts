@@ -6,7 +6,7 @@ import type { ActionRequest } from '../ai/actions'
 import type { Database } from '../database'
 import { describeTidy, findFiles, FOLDERS, moveFiles, planTidy, undoMoves, whereIs, type FolderName, type Folders, type Move } from './files'
 import { Problem, type Helper, type OpenWindow } from './helper'
-import { isConsequential, isSensitive, isSensitiveWindow, matchApp, readKeys, readSite } from './policy'
+import { isConsequential, isSensitive, isSensitiveWindow, matchApp, readKeys, readSite, showsSecrets } from './policy'
 
 interface App {
   id: string
@@ -42,6 +42,8 @@ export interface HandsParts {
   openSite(url: string): Promise<void>
   /** Returns a problem, or an empty text. */
   openPath(path: string): Promise<string>
+  /** Choose the screen the person is using now. What it returns takes one picture, has the AI answer, and throws a problem in words. */
+  lookAtScreen(): { company: string; look(question: string, signal: AbortSignal): Promise<string> }
   changed(): void
 }
 
@@ -96,7 +98,7 @@ export class Hands {
 
   /** The kinds of action the AI may ask for right now. */
   get powers(): Power[] {
-    const possible: Power[] = this.parts.helper ? ['apps', 'sites', 'files', 'input', 'sound', 'commands'] : ['sites', 'files']
+    const possible: Power[] = this.parts.helper ? ['apps', 'sites', 'files', 'input', 'screen', 'sound', 'commands'] : ['sites', 'files', 'screen']
     return possible.filter((power) => this.parts.level(power) !== 'off')
   }
 
@@ -276,6 +278,11 @@ export class Hands {
       case 'click':
         need('input')
         return [await this.click(words(input['name']), hasEarlierStep, signal)]
+      case 'look_at_screen':
+        need('screen')
+        // What is on screen after other steps can't be known when the person is asked.
+        if (hasEarlierStep) throw new Refusal('Ask me to look once the screen shows what you mean.')
+        return [await this.look(words(input['question'], 1000) || 'What is on my screen?')]
       case 'sound_or_lock':
         need('sound')
         return [this.sound(words(input['action']), Number(input['percent']))]
@@ -441,6 +448,31 @@ export class Hands {
         return { say: 'Done.' }
       }
     }
+  }
+
+  private async look(question: string): Promise<Step> {
+    await this.refuseSecrets()
+    const { company, look } = this.parts.lookAtScreen()
+    return {
+      power: 'screen', always: true, ask: 'look at your screen', text: 'Look at your screen',
+      detail: `One picture of this whole screen goes to ${company}. ${company === 'Google' ? 'On its free plan, people there may see it, so close anything private first. ' : ''}JARVIS does not keep the picture.`,
+      run: async (signal) => {
+        // One may have been opened since the question.
+        await this.refuseSecrets()
+        try {
+          return { say: await look(question, signal), detail: question }
+        } catch (error) {
+          if (signal.aborted) throw new Problem('canceled')
+          return { say: error instanceof Error ? error.message : 'That did not work.', failed: true }
+        }
+      }
+    }
+  }
+
+  private async refuseSecrets(): Promise<void> {
+    if (!this.parts.helper) return
+    const open = await this.helper.ask<OpenWindow[]>('windows')
+    if (open.some((window) => !window.minimized && showsSecrets(window))) throw new Refusal('A password manager is open. Close it or minimize it first, and ask me again.')
   }
 
   private sound(action: string, percent: number): Step {

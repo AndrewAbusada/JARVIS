@@ -6,6 +6,7 @@ export const POWERS = [
   { id: 'sites', name: 'Websites', note: 'Open web pages in your browser.' },
   { id: 'files', name: 'Files', note: 'Find, open, move and tidy files in your own folders. Moving always asks. JARVIS never deletes files.' },
   { id: 'input', name: 'Typing and clicking', note: 'In the window you were using. Always asks.' },
+  { id: 'screen', name: 'Seeing your screen', note: 'One picture at a time goes to the AI, only after you say yes. Always asks.' },
   { id: 'sound', name: 'Sound and lock', note: 'Volume, play, pause, skip, and locking the screen.' },
   { id: 'commands', name: 'Saved commands', note: 'Runs only commands you saved below. Always asks.' }
 ] as const
@@ -18,7 +19,7 @@ export const LEVELS: { id: Level; name: string }[] = [
   { id: 'allow', name: 'Allow' }
 ]
 /** These can do too much to ever happen without asking. */
-export const ALWAYS_ASK: readonly Power[] = ['input', 'commands']
+export const ALWAYS_ASK: readonly Power[] = ['input', 'screen', 'commands']
 export const levelsFor = (power: Power): { id: Level; name: string }[] =>
   LEVELS.filter(({ id }) => id !== 'allow' || !ALWAYS_ASK.includes(power))
 

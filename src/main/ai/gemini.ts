@@ -87,9 +87,12 @@ async function* streamOnce(request: ReplyRequest): AsyncGenerator<string | ToolC
     AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]),
     {
       systemInstruction: { parts: [{ text: request.instructions }] },
-      contents: request.history.map(({ role, content }) => ({
+      contents: request.history.map(({ role, content }, i) => ({
         role: role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: content }]
+        parts: [
+          ...(request.image && i === request.history.length - 1 ? [{ inlineData: { mimeType: 'image/jpeg', data: request.image } }] : []),
+          { text: content }
+        ]
       })),
       ...(request.tools.length ? { tools: [{ functionDeclarations: request.tools.map(declare) }] } : {}),
       // Quick answers matter most in a spoken conversation.

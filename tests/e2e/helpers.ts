@@ -79,6 +79,9 @@ export interface AskedAi {
   /** What the AI was told about itself and its memory. */
   system: string
   messages: { role: string; content: string }[]
+  /** The picture of the screen, if one was sent. */
+  image?: string
+  tools?: unknown
 }
 
 export const CLAUDE_KEY = 'sk-ant-test-0123456789'
@@ -112,7 +115,7 @@ export async function startFakeAi(replies: (string | { tool: string; input: obje
     }
     let body = ''
     for await (const chunk of request) body += chunk
-    const question = gemini ? readGeminiQuestion(request.url!, body) : (JSON.parse(body) as AskedAi)
+    const question = gemini ? readGeminiQuestion(request.url!, body) : readClaudeQuestion(body)
     asked.push(question)
     const reply = replies[asked.length - 1] ?? 'No more replies.'
     const words = typeof reply === 'string' ? reply.split(/(?<= )/) : []
@@ -160,11 +163,25 @@ export async function startFakeAi(replies: (string | { tool: string; input: obje
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked, server }
 }
 
+function readClaudeQuestion(body: string): AskedAi {
+  const question = JSON.parse(body) as AskedAi
+  for (const message of question.messages) {
+    if (typeof message.content === 'string') continue
+    const parts = message.content as { type: string; text?: string; source?: { data: string } }[]
+    question.image = parts.find(({ type }) => type === 'image')!.source!.data
+    message.content = parts.find(({ type }) => type === 'text')!.text!
+  }
+  return question
+}
+
 function readGeminiQuestion(url: string, body: string): AskedAi {
-  const { contents, systemInstruction } = JSON.parse(body) as { systemInstruction: { parts: { text: string }[] }; contents: { role: string; parts: { text: string }[] }[] }
+  const { contents, systemInstruction, tools } = JSON.parse(body) as { tools?: unknown; systemInstruction: { parts: { text: string }[] }; contents: { role: string; parts: { text?: string; inlineData?: { mimeType: string; data: string } }[] }[] }
+  const image = contents.at(-1)!.parts.find((part) => part.inlineData)?.inlineData!.data
   return {
     model: /models\/([^:]+):streamGenerateContent/.exec(url)![1]!,
     system: systemInstruction.parts[0]!.text,
-    messages: contents.map(({ role, parts }) => ({ role, content: parts.map((part) => part.text).join('') }))
+    messages: contents.map(({ role, parts }) => ({ role, content: parts.map((part) => part.text ?? '').join('') })),
+    ...(image ? { image } : {}),
+    tools
   }
 }

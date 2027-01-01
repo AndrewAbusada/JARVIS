@@ -22,7 +22,9 @@ Not included: searching old conversations by voice. They stay in History.
 
 Open and close apps, open websites, find, open, move and tidy files, type, press keys, click by name, volume and media keys, lock the screen, and run commands saved by the person. Each kind of action has its own permission. Closing, moving, typing, clicking and commands always ask. Everything is listed, and file moves can be undone.
 
-Not included: seeing the screen, reading file contents, deleting files, and working in programs that run as administrator.
+Added in 0.6.0: one picture of the screen, after a yes, so JARVIS can answer questions about it.
+
+Not included: watching the screen, reading file contents, deleting files, and working in programs that run as administrator.
 
 ## Phase 5: polish (built)
 

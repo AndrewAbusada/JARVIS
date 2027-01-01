@@ -24,6 +24,7 @@ export interface Settings {
   allowSites: string
   allowFiles: string
   allowInput: string
+  allowScreen: string
   allowSound: string
   allowCommands: string
   /** Stop waiting for "Hey Jarvis" while the laptop runs on its battery. */
@@ -77,6 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowSites: 'ask',
   allowFiles: 'ask',
   allowInput: 'ask',
+  allowScreen: 'ask',
   allowSound: 'allow',
   allowCommands: 'ask',
   saveBattery: false,
@@ -93,6 +95,7 @@ const CHOICES: Partial<Record<keyof Settings, readonly { id: string }[]>> = {
   allowSites: levelsFor('sites'),
   allowFiles: levelsFor('files'),
   allowInput: levelsFor('input'),
+  allowScreen: levelsFor('screen'),
   allowSound: levelsFor('sound'),
   allowCommands: levelsFor('commands')
 }
@@ -103,6 +106,7 @@ export const POWER_SETTINGS = {
   sites: 'allowSites',
   files: 'allowFiles',
   input: 'allowInput',
+  screen: 'allowScreen',
   sound: 'allowSound',
   commands: 'allowCommands'
 } as const satisfies Record<Power, keyof Settings>

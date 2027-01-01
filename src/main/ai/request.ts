@@ -21,6 +21,8 @@ export interface ReplyRequest {
   baseURL?: string
   instructions: string
   history: Turn[]
+  /** A picture (JPEG, base64) that goes with the last message. */
+  image?: string
   tools: Tool[]
   signal: AbortSignal
 }
