@@ -2,6 +2,8 @@ import { Declined, type ReplyRequest } from './request'
 
 const ADDRESS = 'https://generativelanguage.googleapis.com'
 const TIMEOUT_MS = 60_000
+/** The least each model allows. Hydrogen refuses 'minimal'. */
+const THINKING: Record<string, string> = { 'gemini-3.5-flash-lite': 'minimal', 'gemini-4-hydrogen': 'low' }
 
 interface ErrorBody {
   code?: number
@@ -64,7 +66,7 @@ export async function* streamGemini(request: ReplyRequest): AsyncGenerator<strin
         parts: [{ text: content }]
       })),
       // Quick answers matter most in a spoken conversation.
-      generationConfig: { maxOutputTokens: 8000, thinkingConfig: { thinkingLevel: 'low' } }
+      generationConfig: { maxOutputTokens: 8000, thinkingConfig: { thinkingLevel: THINKING[request.model] ?? 'low' } }
     }
   )
   let finished = ''

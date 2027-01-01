@@ -18,7 +18,8 @@ export type FromEars =
   | { type: 'speech-started' }
   /** What has been said so far. */
   | { type: 'partial'; text: string }
-  | { type: 'utterance'; text: string }
+  /** `overlapped` when it began while JARVIS was still talking, so it may be JARVIS's own voice. */
+  | { type: 'utterance'; text: string; overlapped: boolean }
   /** Someone may be talking over JARVIS. */
   | { type: 'interruption'; text: string; finished: boolean }
 

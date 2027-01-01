@@ -22,7 +22,6 @@ export function createWindow(options: { alwaysOnTop: boolean; icon: string }): B
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      // Otherwise the browser engine may download a dictionary from Google.
       spellcheck: false,
       // JARVIS has to be able to speak without the window being clicked first.
       autoplayPolicy: 'no-user-gesture-required'
@@ -38,6 +37,12 @@ export function createWindow(options: { alwaysOnTop: boolean; icon: string }): B
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 
   return window
+}
+
+/** JARVIS has nothing to spell-check, and the browser engine would fetch a dictionary from Google for it. */
+export function stopDictionaryDownload(): void {
+  session.defaultSession.setSpellCheckerEnabled(false)
+  session.defaultSession.setSpellCheckerLanguages([])
 }
 
 /** Allow the microphone for our own window only, and never while muted. Refuse everything else. */

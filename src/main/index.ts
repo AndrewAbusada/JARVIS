@@ -10,7 +10,7 @@ import { TelemetryMonitor } from './telemetry'
 import { JarvisTray } from './tray'
 import { VoiceService } from './voice/service'
 import { VoiceSession } from './voice/session'
-import { createWindow, guardPermissions } from './window'
+import { createWindow, guardPermissions, stopDictionaryDownload } from './window'
 
 /** Passed by Windows when it starts JARVIS at sign-in, so no window appears. */
 const HIDDEN_FLAG = '--hidden'
@@ -37,7 +37,6 @@ let window: BrowserWindow | null = null
 let tray: JarvisTray | null = null
 let shortcutActive = false
 let quitting = false
-let trayNoticeShown = false
 let voice: VoiceService
 let session: VoiceSession
 const apiKeys: Partial<Record<AiService, string>> = {}
@@ -270,8 +269,8 @@ function openWindow(): void {
     if (!settings.closeToTray) return app.quit()
     event.preventDefault()
     created.hide()
-    if (!trayNoticeShown && Notification.isSupported()) {
-      trayNoticeShown = true
+    if (!settings.trayTipShown && Notification.isSupported()) {
+      saveSettings({ trayTipShown: true })
       new Notification({
         title: 'JARVIS is still running',
         body: 'Find it in the system tray, next to the clock. Right-click there to quit.',
@@ -403,6 +402,7 @@ function start(): void {
     }
   }
 
+  stopDictionaryDownload()
   createVoice()
   registerHandlers()
   guardPermissions(() => window, () => facts.muted)

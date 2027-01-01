@@ -1,4 +1,5 @@
 /** The speaking program: turns text into a voice on this computer. */
+import { constants, setPriority } from 'node:os'
 import { join } from 'node:path'
 import { OfflineTts } from 'sherpa-onnx-node'
 import type { FromMouth, ToMouth } from './protocol'
@@ -6,6 +7,13 @@ import type { FromMouth, ToMouth } from './protocol'
 let voice: OfflineTts | null = null
 let waiting: Extract<ToMouth, { type: 'say' }>[] = []
 let busy = false
+
+// Windows slows down programs it thinks are in the background, which would make JARVIS slow to answer.
+try {
+  setPriority(constants.priority.PRIORITY_ABOVE_NORMAL)
+} catch {
+  // Not allowed on this computer, so run at normal speed.
+}
 
 const tell = (event: FromMouth): void => process.parentPort.postMessage(event)
 

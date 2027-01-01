@@ -38,6 +38,9 @@ interface Reply {
   started: number
   ended: number
   complete: boolean
+  askedAt: number
+  /** When the first words were ready to be spoken. */
+  repliedAt: number
 }
 
 /** Runs the conversation: waiting, listening, thinking, speaking, and being interrupted. */
@@ -53,6 +56,11 @@ export class VoiceSession {
   private history: (Turn & { id: string })[] = []
   private hearing = ''
   private messages = 0
+  /** When to stop waiting for a question, however much noise there is. */
+  private deadline = 0
+  /** The end of the reply that just finished, which the microphone may still pick up. */
+  private justSaid = ''
+  private timing: Live['timing'] = null
 
   constructor(
     private readonly parts: SessionParts,
@@ -74,7 +82,7 @@ export class VoiceSession {
   }
 
   get live(): Live {
-    return { messages: this.history, hearing: this.hearing }
+    return { messages: this.history, hearing: this.hearing, timing: this.timing }
   }
 
   /** Start listening because of the shortcut or the button. */
@@ -123,7 +131,7 @@ export class VoiceSession {
         this.publish()
         break
       case 'utterance':
-        if (this.phase === 'listening') this.heard(event.text)
+        if (this.phase === 'listening') this.heard(event.overlapped && isEcho(event.text, this.justSaid) ? '' : event.text)
         break
       case 'interruption':
         this.consider(event.text, event.finished)
@@ -133,6 +141,7 @@ export class VoiceSession {
 
   chunkStarted(turn: number, index: number): void {
     if (this.current?.turn !== turn) return
+    if (index === 0) this.timing = { ai: this.current.repliedAt - this.current.askedAt, voice: this.now() - this.current.repliedAt }
     this.current.started = Math.max(this.current.started, index + 1)
     this.parts.onActivity('speaking')
   }
@@ -148,8 +157,8 @@ export class VoiceSession {
     const words = withoutWakePhrase(text)
     const request = words.charAt(0).toUpperCase() + words.slice(1)
     if (!hasWords(request)) {
-      // Only the wake phrase, or a noise. Keep waiting for the question.
-      this.listen(false)
+      // Only the wake phrase, or a noise. Keep waiting for the question, but never longer because of noise.
+      this.listen(false, hasWords(text))
     } else if (isGoodbye(request)) {
       this.wait()
     } else {
@@ -178,13 +187,16 @@ export class VoiceSession {
     }
   }
 
-  private listen(keepSound: boolean): void {
+  private listen(keepSound: boolean, fresh = true): void {
     if (!this.hasMicrophone) return this.wait()
+    if (fresh) this.deadline = this.now() + LISTEN_MS
+    const left = this.deadline - this.now()
+    if (left <= 0) return this.wait()
     this.phase = 'listening'
     this.parts.setEars('listen', keepSound)
     this.parts.onActivity('listening')
     this.clearTimer()
-    this.timer = setTimeout(() => this.wait(), LISTEN_MS)
+    this.timer = setTimeout(() => this.wait(), left)
   }
 
   private wait(): void {
@@ -221,7 +233,9 @@ export class VoiceSession {
       pieces: [],
       started: 0,
       ended: 0,
-      complete: false
+      complete: false,
+      askedAt: this.now(),
+      repliedAt: 0
     }
     this.current = reply
     const past = this.history.slice(-REMEMBERED_MESSAGES)
@@ -235,6 +249,7 @@ export class VoiceSession {
         // Joined to the piece before, so that nothing is lost from the saved text.
         if (!hasWords(words) && index > 0) reply.pieces[index - 1] += piece
         else if (hasWords(words)) {
+          if (index === 0) reply.repliedAt = this.now()
           reply.pieces.push(piece)
           this.parts.say(reply.turn, index, words)
         }
@@ -266,8 +281,10 @@ export class VoiceSession {
   private finishIfDone(reply: Reply): void {
     if (!reply.complete || reply.ended < reply.pieces.length) return
     this.current = null
+    this.justSaid = reply.pieces.slice(-2).join('')
     this.keepReply(reply.pieces.join(''))
-    this.listen(false)
+    // You may already be asking the next question.
+    this.listen(true)
   }
 
   /** Stop a reply part way. Only what was actually spoken is kept. */

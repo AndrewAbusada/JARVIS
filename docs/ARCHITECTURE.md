@@ -41,7 +41,7 @@ speaker   <- interface <- mouth (text to speech)
 | --- | --- | --- |
 | Voice engine | sherpa-onnx-node 1.13.8 | One library for all three jobs, on Windows, offline. **Stay on 1.x for now:** in testing, 2.0.4 silently skipped numbers and names, including "Jarvis". |
 | Wake word | Zipformer keyword model (Apache 2.0) | Heard 19 of 20 synthetic "Hey Jarvis" clips, with no false alarms from 21 similar phrases. Real rooms will differ. |
-| Speech to text | Moonshine base, English (MIT) | About 0.4 seconds per sentence on a 4-core machine, and accurate in testing. |
+| Speech to text | Moonshine base, English (MIT) | Silence around the words is cut off first, because long silences make it return nothing. Voices well below the speaker's loudness are left out. About 0.4 seconds per sentence on a 4-core machine, and accurate in testing. |
 | Voice | Kokoro 82M (Apache 2.0) | Natural, and faster than real time without a graphics card. The smaller compressed version was slower than real time. |
 | AI | Gemini or Claude, streamed | Starts speaking after the first sentence instead of waiting for the whole reply. Gemini 3.5 Flash-Lite is the default because it is free and allows far more questions a day than Google's larger free models. Both services can use tools and read images, which later phases need. |
 

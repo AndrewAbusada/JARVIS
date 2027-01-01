@@ -132,6 +132,7 @@ function DeviceRow(props: {
 export function SettingsPanel(): React.JSX.Element | null {
   const snapshot = useStore((s) => s.snapshot)
   const preview = useStore((s) => s.preview)
+  const timing = useStore((s) => s.live.timing)
   const setPreview = useStore((s) => s.setPreview)
   const { inputs, outputs } = useAudioDevices()
   const [startupError, setStartupError] = useState('')
@@ -274,6 +275,14 @@ export function SettingsPanel(): React.JSX.Element | null {
             Play a sample
           </button>
         </div>
+        {timing && (
+          <div className="row">
+            <span>Time to the last answer</span>
+            <span>
+              {AI_SERVICES[service].name} {(timing.ai / 1000).toFixed(1)} s, voice {(timing.voice / 1000).toFixed(1)} s
+            </span>
+          </div>
+        )}
       </Group>
 
       <Group title="Sound">

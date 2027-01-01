@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Live } from '@shared/api'
 import { installVoiceFiles, voiceFilesReady } from '../../src/main/voice/files'
 import { VoiceSession, type Turn } from '../../src/main/voice/session'
-import { isEcho, isGoodbye, SentenceSplitter, speakable, withoutWakePhrase } from '../../src/main/voice/text'
+import { isEcho, isGoodbye, patienceFor, SentenceSplitter, speakable, withoutWakePhrase } from '../../src/main/voice/text'
 import { SpeechTracker } from '../../src/main/voice/tracker'
 
 describe('spoken text', () => {
@@ -47,21 +47,36 @@ describe('spoken text', () => {
 
 describe('speech tracker', () => {
   const frame = (value: number): Float32Array => new Float32Array(1600).fill(value)
-  it('keeps the lead-in, and ends after a pause', () => {
+  it('keeps the first syllables, drops long silence, and ends after a pause', () => {
     const tracker = new SpeechTracker()
-    for (let i = 0; i < 40; i++) expect(tracker.push(frame(0.1), false)).toBeNull()
-    expect(tracker.push(frame(1), true)).toBe('started')
+    for (let i = 0; i < 40; i++) expect(tracker.push(frame(0), false)).toBeNull()
+    expect(tracker.push(frame(0.5), true)).toBe('started')
     for (let i = 0; i < 7; i++) expect(tracker.push(frame(0), false)).toBeNull()
     expect(tracker.push(frame(0), false)).toBe('ended')
-    expect(tracker.sound().length / 16000).toBeCloseTo(1.5 + 0.8, 0)
+    expect(tracker.sound().length / 16000).toBeCloseTo(0.25 + 0.1 + 0.25, 1)
     tracker.reset()
     expect(tracker.active).toBe(false)
   })
   it('ends a sentence that never pauses', () => {
     const tracker = new SpeechTracker()
     let ended = false
-    for (let i = 0; i < 500 && !ended; i++) ended = tracker.push(frame(1), true) === 'ended'
+    for (let i = 0; i < 500 && !ended; i++) ended = tracker.push(frame(0.5), true) === 'ended'
     expect(ended).toBe(true)
+  })
+  it('ends although quieter people keep talking, and does not start because of them', () => {
+    const tracker = new SpeechTracker()
+    for (let i = 0; i < 10; i++) tracker.push(frame(0.5), true)
+    let waited = 0
+    while (tracker.push(frame(0.03), true) !== 'ended' && waited < 50) waited++
+    expect(waited).toBeLessThan(15)
+    tracker.learn()
+    tracker.reset()
+    for (let i = 0; i < 50; i++) expect(tracker.push(frame(0.03), true)).toBeNull()
+    expect(tracker.push(frame(0.4), true)).toBe('started')
+  })
+  it('waits longer when a sentence sounds unfinished', () => {
+    expect(patienceFor('What time is it?')).toBeLessThan(patienceFor('What time'))
+    expect(patienceFor('What time')).toBeLessThan(patienceFor('What time is it in, um,'))
   })
 })
 
@@ -76,7 +91,7 @@ describe('conversation', () => {
   const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0)
   const ask = async (text: string): Promise<void> => {
     session.hear({ type: 'wake' })
-    session.hear({ type: 'utterance', text })
+    session.hear({ type: 'utterance', text, overlapped: false })
     await settle()
   }
 
@@ -138,7 +153,7 @@ describe('conversation', () => {
     await ask('First question')
     session.chunkStarted(1, 1)
     session.chunkEnded(1, 1)
-    session.hear({ type: 'utterance', text: 'And the second?' })
+    session.hear({ type: 'utterance', text: 'And the second?', overlapped: false })
     await settle()
     expect(asked[1]!.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
     session.stop()
@@ -150,6 +165,30 @@ describe('conversation', () => {
     await ask('Hey Jarvis.')
     expect(asked).toHaveLength(0)
     expect(log.at(-1)).toBe('listening')
+  })
+  it('does not let background noise keep it listening', async () => {
+    session.talk()
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(2000)
+      time += 2000
+      session.hear({ type: 'speech-started' })
+      session.hear({ type: 'utterance', text: '', overlapped: false })
+    }
+    expect(log.at(-1)).toBe('idle')
+  })
+  it('hears a follow-up that began before JARVIS finished, but not its own last words', async () => {
+    await ask('What is the capital of Australia?')
+    session.chunkStarted(1, 0)
+    session.chunkEnded(1, 0)
+    session.chunkStarted(1, 1)
+    session.chunkEnded(1, 1)
+    session.hear({ type: 'utterance', text: 'Not Sydney.', overlapped: true })
+    await settle()
+    expect(asked).toHaveLength(1)
+    session.hear({ type: 'utterance', text: 'Why not?', overlapped: true })
+    await settle()
+    expect(asked).toHaveLength(2)
+    expect(live.timing).not.toBeNull()
   })
   it('stops for an interruption and saves only what was spoken', async () => {
     let signal: AbortSignal | undefined
@@ -165,7 +204,7 @@ describe('conversation', () => {
     expect(log).toContain('silence')
     expect(saved.at(-1)).toBe('1 assistant: One is done.')
     expect(live.hearing).toBe('actually tell me a joke')
-    session.hear({ type: 'utterance', text: 'Actually tell me a joke.' })
+    session.hear({ type: 'utterance', text: 'Actually tell me a joke.', overlapped: false })
     await settle()
     expect(asked[1]!.at(-1)!.content).toBe('Actually tell me a joke.')
   })

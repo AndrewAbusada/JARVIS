@@ -19,7 +19,7 @@ interface Store {
 export const useStore = create<Store>((set) => ({
   snapshot: null,
   telemetry: null,
-  live: { messages: [], hearing: '' },
+  live: { messages: [], hearing: '', timing: null },
   view: 'live',
   preview: null,
   activations: 0,

@@ -10,6 +10,8 @@ export interface Settings {
   /** 0 to 1. */
   outputVolume: number
   reducedMotion: boolean
+  /** The note about the tray is only useful once. */
+  trayTipShown: boolean
   /** Listen for "Hey Jarvis" whenever the microphone is not muted. */
   wakeWord: boolean
   showOnWake: boolean
@@ -54,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   outputDeviceId: '',
   outputVolume: 0.8,
   reducedMotion: false,
+  trayTipShown: false,
   wakeWord: true,
   showOnWake: true,
   model: MODELS[0].id,

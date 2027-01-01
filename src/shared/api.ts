@@ -33,6 +33,8 @@ export interface Live {
   messages: { id: string; role: Message['role']; content: string }[]
   /** What you are saying, before you finish. */
   hearing: string
+  /** How long the last answer took, in milliseconds. Null before the first one. */
+  timing: { ai: number; voice: number } | null
 }
 
 export interface SpokenChunk {

@@ -32,7 +32,7 @@ export class SentenceSplitter {
     }
     // Start talking sooner by letting the first piece end at a comma.
     if (this.first) {
-      const comma = /^[\s\S]{24,}?[,;:]\s+/.exec(this.pending)
+      const comma = /^[\s\S]{12,}?[,;:]\s+/.exec(this.pending)
       if (comma) return comma[0].length
     }
     return 0
@@ -70,4 +70,13 @@ export function isEcho(heard: string, spoken: string): boolean {
 export function isGoodbye(text: string): boolean {
   const plain = words(withoutWakePhrase(text)).join(' ').replace(/ (?:please|now|jarvis)$/, '')
   return /^(?:stop(?: talking| it)?|cancel|never ?mind|(?:be )?quiet|shut up|enough|that's (?:all|it|enough)|that will be all|goodbye|good ?bye|bye|go to sleep|(?:thanks|thank you)(?: (?:that's|that will be) all)?)$/.test(plain)
+}
+
+/** Seconds of silence that end a sentence. Shorter when it sounds complete, longer when it stops part way. */
+export function patienceFor(text: string): number {
+  if (!hasWords(text)) return 0.8
+  const last = words(text).at(-1)!
+  const partWay = /^(?:um+|uh+|er+|and|or|but|so|because|if|the|a|an|to|of|for|with|in|on|at|my|your|is|are|like|than|that's)$/
+  if (partWay.test(last) || /[,\-–…]\W*$/.test(text)) return 1.4
+  return /[.?!]\W*$/.test(text) ? 0.6 : 0.9
 }
