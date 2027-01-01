@@ -164,7 +164,9 @@ export class VoiceSession {
         if (this.phase === 'listening') this.heard(event.overlapped && isEcho(event.text, this.justSaid) ? '' : event.text)
         break
       case 'interruption':
-        this.consider(event.text, event.finished)
+        // The sentence can end just as we start listening. It is then the question, not an interruption.
+        if (this.phase !== 'listening') this.consider(event.text, event.finished)
+        else if (event.finished) this.heard(isEcho(event.text, this.justSaid) ? '' : event.text)
         break
     }
   }
@@ -210,6 +212,8 @@ export class VoiceSession {
       return
     }
     this.interrupt()
+    // Already known to be a person, even if they use some of the same words.
+    this.justSaid = ''
     if (finished) {
       this.phase = 'listening'
       this.heard(text)
@@ -345,6 +349,7 @@ export class VoiceSession {
     reply.stop.abort()
     this.parts.silence()
     this.parts.duck(false)
+    this.justSaid = reply.pieces.slice(0, reply.started + 1).slice(-2).join('')
     const spoken = reply.pieces.slice(0, reply.started).join('')
     const last = this.history.at(-1)
     if (last?.role !== 'assistant') return

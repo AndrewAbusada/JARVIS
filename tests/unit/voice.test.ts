@@ -194,6 +194,30 @@ describe('conversation', () => {
     expect(asked).toHaveLength(2)
     expect(live.timing).not.toBeNull()
   })
+  it('keeps a sentence that ended just as it started listening', async () => {
+    reply = async function* () {
+      yield 'Canberra was planned by an architect. It is a quiet city.'
+    }
+    await ask('What is the capital of Australia?')
+    session.chunkStarted(1, 0)
+    session.hear({ type: 'interruption', text: 'Wait tell me about', finished: false })
+    // Sent before the listening program knew that the reply was over.
+    session.hear({ type: 'interruption', text: 'Wait, tell me about winter.', finished: true })
+    await settle()
+    expect(asked).toHaveLength(2)
+    expect(asked[1]!.at(-1)!.content).toBe('Wait, tell me about winter.')
+  })
+  it('does not mistake its own last words for a question after a button press', async () => {
+    reply = async function* () {
+      yield 'Canberra was planned by an architect. It is a quiet city.'
+    }
+    await ask('What is the capital of Australia?')
+    session.chunkStarted(1, 0)
+    session.talk()
+    session.hear({ type: 'interruption', text: 'Canberra was planned by an', finished: true })
+    await settle()
+    expect(asked).toHaveLength(1)
+  })
   it('changes memory only after a yes', async () => {
     const suggestion: MemoryChange = { kind: 'add', content: 'You have a dog.' }
     reply = async function* () {
