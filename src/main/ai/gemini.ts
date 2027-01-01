@@ -1,4 +1,5 @@
-import { Declined, type ReplyRequest } from './request'
+import { MEMORY_TOOL } from './memory'
+import { Declined, type ReplyRequest, type ToolCall } from './request'
 
 const ADDRESS = 'https://generativelanguage.googleapis.com'
 const TIMEOUT_MS = 60_000
@@ -11,8 +12,14 @@ interface ErrorBody {
   details?: { reason?: string; violations?: { quotaId?: string }[] }[]
 }
 
+interface Part {
+  text?: string
+  thought?: boolean
+  functionCall?: { name?: string; args?: unknown }
+}
+
 interface Piece {
-  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]
+  candidates?: { content?: { parts?: Part[] }; finishReason?: string }[]
   promptFeedback?: { blockReason?: string }
   error?: ErrorBody
 }
@@ -54,7 +61,7 @@ export async function checkGeminiKey(apiKey: string, model: string, baseURL = AD
   await ask(`${baseURL}/v1beta/models/${model}`, apiKey, AbortSignal.timeout(TIMEOUT_MS))
 }
 
-export async function* streamGemini(request: ReplyRequest): AsyncGenerator<string> {
+export async function* streamGemini(request: ReplyRequest): AsyncGenerator<string | ToolCall> {
   const response = await ask(
     `${request.baseURL ?? ADDRESS}/v1beta/models/${request.model}:streamGenerateContent?alt=sse`,
     request.apiKey,
@@ -65,6 +72,7 @@ export async function* streamGemini(request: ReplyRequest): AsyncGenerator<strin
         role: role === 'assistant' ? 'model' : 'user',
         parts: [{ text: content }]
       })),
+      ...(request.useMemory ? { tools: [{ functionDeclarations: [MEMORY_TOOL] }] } : {}),
       // Quick answers matter most in a spoken conversation.
       generationConfig: { maxOutputTokens: 8000, thinkingConfig: { thinkingLevel: THINKING[request.model] ?? 'low' } }
     }
@@ -75,10 +83,14 @@ export async function* streamGemini(request: ReplyRequest): AsyncGenerator<strin
     if (piece.error) throw new GeminiError(piece.error.code ?? 500, piece.error)
     if (piece.promptFeedback?.blockReason) throw new Declined()
     const answer = piece.candidates?.[0]
-    for (const part of answer?.content?.parts ?? []) if (part.text && !part.thought) yield part.text
+    for (const part of answer?.content?.parts ?? []) {
+      if (part.text && !part.thought) yield part.text
+      if (part.functionCall?.name === MEMORY_TOOL.name) yield { input: part.functionCall.args }
+    }
     finished = answer?.finishReason ?? finished
   }
   if (finished === '') throw new Unreachable('Gemini stopped part way through.')
+  if (/CALL/.test(finished)) throw new Error('Gemini made a mistake. Please ask again.')
   if (!['STOP', 'MAX_TOKENS'].includes(finished)) throw new Declined()
 }
 

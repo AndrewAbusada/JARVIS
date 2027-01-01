@@ -1,17 +1,21 @@
 import type { AssistantError } from '@shared/assistant'
+import type { Memory, MemoryChange } from '@shared/memory'
 import { serviceFor, type AiService } from '@shared/settings'
 import { checkClaudeKey, explainClaudeError, streamClaude } from './claude'
 import { checkGeminiKey, explainGeminiError, streamGemini } from './gemini'
+import { memoryInstructions, readMemoryRequest } from './memory'
 import { Declined, type ReplyRequest } from './request'
 
-function instructions(now: Date): string {
+function instructions(now: Date, memories: Memory[] | null): string {
   return `You are JARVIS, a personal assistant running as an app on the user's Windows computer. You are talking with them by voice: their words reach you through speech recognition, and your reply is read aloud.
 
 Speak the way a sharp, calm, quietly witty aide would. Lead with the answer. One to three sentences is usually right; go longer only when asked for detail or when the task needs it. Keep the first sentence under about ten words, because you start talking once it is written. Write plain spoken sentences with no markdown, lists, headings, emoji or web addresses, and write things the way they are said. Don't repeat the question, announce what you are about to do, or end with an offer of more help.
 
 Speech recognition makes mistakes, so work out what was most likely said. If a request could mean different things and the difference matters, ask one short question.
 
-Right now you can only talk. You cannot open apps, see the screen, read files, browse the web, get live information such as weather or news, set reminders, or remember earlier conversations. If asked for one of these, say so briefly and help in the way you can. Never claim to have done something you did not do.
+Right now you can only talk. You cannot open apps, see the screen, read files, browse the web, get live information such as weather or news, or set reminders. If asked for one of these, say so briefly and help in the way you can. Never claim to have done something you did not do.
+
+${memoryInstructions(memories)}
 
 The user's local date and time is ${now.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}.`
 }
@@ -29,10 +33,20 @@ export function checkKey(apiKey: string, model: string, baseURL?: string): Promi
   return serviceFor(model) === 'gemini' ? checkGeminiKey(apiKey, model, baseURL) : checkClaudeKey(apiKey, model, baseURL)
 }
 
-/** Send the conversation and pass the reply on as it is written. */
-export function streamReply(options: Omit<ReplyRequest, 'instructions'>): AsyncGenerator<string> {
-  const request = { ...options, instructions: instructions(new Date()) }
-  return serviceFor(options.model) === 'gemini' ? streamGemini(request) : streamClaude(request)
+/** Send the conversation and pass the reply on as it is written, with at most one suggested memory change. */
+export async function* streamReply(
+  options: Omit<ReplyRequest, 'instructions' | 'useMemory'> & { memories: Memory[] | null }
+): AsyncGenerator<string | MemoryChange> {
+  const { memories, ...rest } = options
+  const request = { ...rest, instructions: instructions(new Date(), memories), useMemory: memories !== null }
+  let suggested = false
+  for await (const part of serviceFor(options.model) === 'gemini' ? streamGemini(request) : streamClaude(request)) {
+    if (typeof part === 'string') yield part
+    else if (!suggested && memories) {
+      suggested = true
+      yield readMemoryRequest(part.input, memories)
+    }
+  }
 }
 
 export function describeAiError(error: unknown): AssistantError {

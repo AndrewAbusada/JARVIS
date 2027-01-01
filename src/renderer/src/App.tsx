@@ -4,6 +4,7 @@ import { shortcutKeys } from '@shared/shortcut'
 import { Core } from './components/Core'
 import { HistoryPanel } from './components/HistoryPanel'
 import { LivePanel } from './components/LivePanel'
+import { MemoryPanel } from './components/MemoryPanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SystemReadout } from './components/SystemReadout'
 import { TitleBar } from './components/TitleBar'
@@ -17,7 +18,7 @@ const MIC_STATUS: Record<MicUse, string> = {
   test: 'Microphone on for a test'
 }
 
-const PANELS = { live: LivePanel, history: HistoryPanel, settings: SettingsPanel }
+const PANELS = { live: LivePanel, history: HistoryPanel, memory: MemoryPanel, settings: SettingsPanel }
 
 export function App(): React.JSX.Element | null {
   const { snapshot, view, preview, activations, setPreview } = useStore()

@@ -7,7 +7,7 @@ import { STATE_NAME } from '../lib/labels'
 import { useStore } from '../lib/store'
 import { ApiKeyForm, ModelRow, VoiceDownload } from './SetupPanel'
 
-function Toggle(props: {
+export function Toggle(props: {
   label: string
   note?: string
   checked: boolean

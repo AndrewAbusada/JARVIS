@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Message } from '@shared/api'
 import { useStore } from '../lib/store'
+import { MemoryCard } from './MemoryPanel'
 import { SetupPanel } from './SetupPanel'
 
 export function MessageList({
@@ -50,6 +51,7 @@ export function LivePanel(): React.JSX.Element {
           {live.hearing}
         </p>
       )}
+      {live.suggestion && <MemoryCard key={JSON.stringify(live.suggestion)} suggestion={live.suggestion} />}
       <div ref={end} />
     </section>
   )

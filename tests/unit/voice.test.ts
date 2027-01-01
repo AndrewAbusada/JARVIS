@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Live } from '@shared/api'
+import type { MemoryChange } from '@shared/memory'
 import { installVoiceFiles, voiceFilesReady } from '../../src/main/voice/files'
 import { VoiceSession, type Turn } from '../../src/main/voice/session'
 import { isEcho, isGoodbye, patienceFor, SentenceSplitter, speakable, withoutWakePhrase } from '../../src/main/voice/text'
@@ -86,7 +87,8 @@ describe('conversation', () => {
   let live: Live
   let asked: Turn[][]
   let session: VoiceSession
-  let reply: (signal: AbortSignal) => AsyncIterable<string>
+  let reply: (signal: AbortSignal) => AsyncIterable<string | MemoryChange>
+  let changes: MemoryChange[]
   let time: number
   const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0)
   const ask = async (text: string): Promise<void> => {
@@ -100,6 +102,7 @@ describe('conversation', () => {
     log = []
     saved = []
     asked = []
+    changes = []
     time = 1_000_000
     reply = async function* () {
       yield 'It is Canberra. '
@@ -113,6 +116,7 @@ describe('conversation', () => {
         silence: () => log.push('silence'),
         duck: (quiet) => log.push(`duck:${quiet}`),
         cue: () => log.push('cue'),
+        changeMemory: (change) => changes.push(change),
         reply: (history, signal) => {
           asked.push(history)
           return reply(signal)
@@ -189,6 +193,51 @@ describe('conversation', () => {
     await settle()
     expect(asked).toHaveLength(2)
     expect(live.timing).not.toBeNull()
+  })
+  it('changes memory only after a yes', async () => {
+    const suggestion: MemoryChange = { kind: 'add', content: 'You have a dog.' }
+    reply = async function* () {
+      yield 'Lovely.'
+      yield suggestion
+    }
+    const say = async (text: string): Promise<void> => {
+      session.hear({ type: 'wake' })
+      session.hear({ type: 'utterance', text, overlapped: false })
+      await settle()
+    }
+    await say('I have a dog')
+    expect(live.messages.at(-1)!.content).toBe('Lovely. Should I remember this? You have a dog.')
+    expect(live.suggestion).toEqual(suggestion)
+    await say('No, thanks.')
+    expect(live.suggestion).toBeNull()
+    expect(changes).toEqual([])
+    await say('I have a dog')
+    await say('Yes, please.')
+    expect(changes).toEqual([suggestion])
+    // The answers were handled here, without the AI.
+    expect(asked).toHaveLength(2)
+    expect(live.messages.at(-1)!.content).toBe("Done. I'll remember that.")
+    // A later yes means something else.
+    await say('I have a dog')
+    reply = async function* () {
+      yield 'Rex.'
+    }
+    await say('What should I call it?')
+    await say('Yes')
+    expect(changes).toHaveLength(1)
+    expect(asked).toHaveLength(5)
+  })
+  it('a click settles the suggestion on screen, but never a different one', async () => {
+    const suggestion: MemoryChange = { kind: 'forget', id: 1, before: 'You have a dog.' }
+    reply = async function* () {
+      yield suggestion
+    }
+    await ask('Forget my dog')
+    session.decide({ ...suggestion, id: 2 }, true)
+    expect(changes).toEqual([])
+    session.decide(suggestion, true)
+    session.decide(suggestion, true)
+    expect(changes).toEqual([suggestion])
   })
   it('stops for an interruption and saves only what was spoken', async () => {
     let signal: AbortSignal | undefined

@@ -2,20 +2,21 @@
 
 A personal AI desktop assistant for Windows 11.
 
-**Phases 1 and 2 are built.** You can say "Hey Jarvis", ask something, and hear an answer. JARVIS can't remember things between conversations or control your computer yet. Those come in later phases; see [the plan](docs/PLAN.md).
+**Phases 1, 2 and 3 are built.** You can say "Hey Jarvis", ask something, hear an answer, and have JARVIS remember things you approve. JARVIS can't control your computer yet. That comes next; see [the plan](docs/PLAN.md).
 
 ## What works today
 
 - Say "Hey Jarvis" and ask a question. JARVIS answers out loud, then listens for a follow-up without the wake phrase.
 - Talk over JARVIS to interrupt. Say "stop" or "that's all" to end the conversation.
 - What you both say appears live, and is saved in History on your computer.
+- Say "Remember that...", and JARVIS asks before saving it. Say yes or no, or click. The Memory tab lets you review, add, edit, delete and clear memories, or turn memory off.
 - The microphone status is always on screen, and Mute cuts the microphone off.
 - Runs in the system tray, opens with Ctrl + Alt + J, and can start with Windows.
 - Five British voices, speaking speed, volume, and microphone and speaker choice.
 
 ## What leaves your computer
 
-Sound never does. The wake word, speech recognition and JARVIS's voice all run on your computer. The **words** of a conversation are sent to the AI you choose, to get an answer: Gemini, made by Google, or Claude, made by Anthropic. On Gemini's free plan, Google may use those words to improve its products and people there may read them, so don't say anything private. Your keys are encrypted by Windows.
+Sound never does. The wake word, speech recognition and JARVIS's voice all run on your computer. The **words** of a conversation and, while memory is on, your saved memories are sent to the AI you choose, to get an answer: Gemini, made by Google, or Claude, made by Anthropic. On Gemini's free plan, Google may use those words to improve its products and people there may read them, so don't say anything private. Your keys are encrypted by Windows.
 
 ## Set it up
 

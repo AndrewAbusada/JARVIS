@@ -12,9 +12,11 @@ Wake word, live speech to text, streamed answers from Gemini or Claude, spoken r
 
 Not included: live information such as weather and news. JARVIS says so when asked.
 
-## Phase 3: context and memory
+## Phase 3: context and memory (built)
 
-Lasting memories saved only with approval, with a screen to review, edit, delete and clear them.
+Lasting memories saved only with approval, by voice or click, with a screen to review, add, edit, delete and clear them, and a switch to turn memory off.
+
+Not included: searching old conversations by voice. They stay in History.
 
 ## Phase 4: computer control
 

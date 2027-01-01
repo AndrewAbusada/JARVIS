@@ -139,3 +139,28 @@ test('the voice sample plays, and muting turns the wake word off', async () => {
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(status).toHaveText('Microphone not in use')
 })
+
+for (const { name, model, key } of services) {
+  test(`asks before remembering something ${name} suggests`, async () => {
+    test.setTimeout(90_000)
+    const ai = await startFakeAi([{ memory: { action: 'replace', number: 1, text: 'You are planning a trip to Canberra.' } }])
+    server = ai.server
+    await jarvis.launch({ ai: ai.url, voice: true, hear: 'question.wav' })
+    const { page } = jarvis
+    await page.getByRole('button', { name: 'Memory' }).click()
+    await page.getByLabel('New memory').fill('You are planning a trip to Sydney.')
+    await page.getByRole('button', { name: 'Add' }).click()
+    await page.getByRole('button', { name: 'Live' }).click()
+    await page.getByLabel('AI model').selectOption(model)
+    await saveKey(key, name)
+    const card = page.getByRole('group', { name: 'Update this memory?' })
+    await expect(card).toContainText('You are planning a trip to Canberra.', { timeout: 60_000 })
+    await jarvis.shot(`memory-card-${name.toLowerCase()}`)
+    expect(ai.asked[0]!.system).toContain('1. You are planning a trip to Sydney.')
+    const saved = (): Promise<string[]> => page.evaluate(async () => (await window.jarvis.getSnapshot()).memories.map((m) => m.content))
+    expect(await saved()).toEqual(['You are planning a trip to Sydney.'])
+    await card.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(card).toBeHidden()
+    expect(await saved()).toEqual(['You are planning a trip to Canberra.'])
+  })
+}

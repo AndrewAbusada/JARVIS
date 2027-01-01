@@ -49,6 +49,10 @@ The 1.x voice library includes espeak-ng, which is under the GPL. That is fine f
 
 Interruptions: the browser engine removes JARVIS's own voice from the microphone. Anything left over that matches what JARVIS is saying is ignored, so it does not interrupt itself.
 
+## Memory
+
+The AI can only *suggest* a change, through one tool (`src/main/ai/memory.ts`). The app itself asks the question, and only a clear yes or a click changes anything, so the AI can't save by itself. Approved memories are short sentences, sent with each question while memory is on. Passwords, codes and card numbers are refused. Deleting overwrites the saved data and empties SQLite's side file.
+
 ## Safety rules in place now
 
 - The interface runs in a sandbox. It can't open web pages or new windows, or load outside scripts.

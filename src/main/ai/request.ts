@@ -1,5 +1,10 @@
 import type { Turn } from '../voice/session'
 
+/** The AI asked to use the memory tool. */
+export interface ToolCall {
+  input: unknown
+}
+
 export interface ReplyRequest {
   apiKey: string
   model: string
@@ -7,6 +12,8 @@ export interface ReplyRequest {
   baseURL?: string
   instructions: string
   history: Turn[]
+  /** Whether the AI may suggest changes to memory. */
+  useMemory: boolean
   signal: AbortSignal
 }
 

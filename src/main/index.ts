@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, Notification, safeStorage, shell } from 'electron'
 import { CHANNELS, type MicUse, type Result, type Snapshot, type View } from '@shared/api'
 import { applyFacts, deriveState, type AssistantError, type AssistantFacts } from '@shared/assistant'
+import { checkMemory, MOST_MEMORIES, tidy, type Memory, type MemoryChange } from '@shared/memory'
 import { AI_SERVICES, cleanSettings, serviceFor, type AiService, type Settings } from '@shared/settings'
 import { isValidAccelerator, shortcutKeys } from '@shared/shortcut'
 import { checkKey, describeAiError, looksLikeKey, streamReply } from './ai'
@@ -32,6 +33,7 @@ const resource = (name: string): string =>
 
 let database: Database
 let settings: Settings
+let memories: Memory[] = []
 let facts: AssistantFacts
 let window: BrowserWindow | null = null
 let tray: JarvisTray | null = null
@@ -83,6 +85,7 @@ function snapshot(): Snapshot {
     voice: voice.status,
     hasApiKey: currentKey() !== undefined,
     micUse: micUse(),
+    memories,
     startup: startupStatus()
   }
 }
@@ -202,7 +205,8 @@ function createVoice(): void {
     duck: (quiet) => send(CHANNELS.duck, quiet),
     cue: () => send(CHANNELS.cue),
     reply: (history, signal) =>
-      streamReply({ apiKey: currentKey() ?? '', model: settings.model, baseURL: AI_ADDRESS, history, signal }),
+      streamReply({ apiKey: currentKey() ?? '', model: settings.model, baseURL: AI_ADDRESS, history, signal, memories: settings.useMemory ? memories : null }),
+    changeMemory,
     describeError: (error) => {
       console.error('The AI request failed', error)
       return describeAiError(error)
@@ -218,6 +222,34 @@ function createVoice(): void {
     onError: (error) => change({ error }),
     onLive: (live) => send(CHANNELS.live, live)
   })
+}
+
+function memoriesChanged(): void {
+  memories = database.listMemories()
+  publish()
+}
+
+/** Carry out a change the person approved. */
+function changeMemory(change: MemoryChange): void {
+  if (change.kind === 'forget') database.deleteMemory(change.id)
+  // The old one may have been deleted while JARVIS was asking.
+  else if (change.kind === 'add' || !database.updateMemory(change.id, change.content)) database.addMemory(change.content)
+  memoriesChanged()
+}
+
+/** Save what the person typed in the Memory tab, as a new memory or over an old one. */
+function writeMemory(input: unknown, id?: unknown): Result {
+  const content = typeof input === 'string' ? tidy(input) : ''
+  const check = checkMemory(content, memories.filter((memory) => memory.id !== id))
+  if (!check.ok) return check
+  if (id === undefined) {
+    if (memories.length >= MOST_MEMORIES) return { ok: false, error: 'Memory is full. Delete some first.' }
+    database.addMemory(content)
+  } else if (!Number.isInteger(id) || !database.updateMemory(id as number, content)) {
+    return { ok: false, error: 'That memory no longer exists.' }
+  }
+  memoriesChanged()
+  return { ok: true }
 }
 
 function setTest(activity: unknown): void {
@@ -312,6 +344,7 @@ function registerHandlers(): void {
     saveSettings(patch)
     if (patch.alwaysOnTop !== undefined) window?.setAlwaysOnTop(patch.alwaysOnTop)
     if (patch.inputDeviceId !== undefined) microphoneFailed = false
+    if (patch.useMemory === false) session.drop()
     // A problem with one AI says nothing about another.
     if (patch.model !== undefined && facts.error?.source === 'ai') change({ error: null })
     syncSession()
@@ -334,6 +367,19 @@ function registerHandlers(): void {
     change({ error: null })
     syncSession()
   })
+  handle(CHANNELS.addMemory, (content: unknown) => writeMemory(content))
+  handle(CHANNELS.updateMemory, (id: unknown, content: unknown) => writeMemory(content, id ?? null))
+  handle(CHANNELS.deleteMemory, (id: unknown) => {
+    if (!Number.isInteger(id)) return
+    database.deleteMemory(id as number)
+    memoriesChanged()
+  })
+  handle(CHANNELS.clearMemories, () => {
+    session.drop()
+    database.clearMemories()
+    memoriesChanged()
+  })
+  handle(CHANNELS.decideMemory, (suggestion: MemoryChange, accepted: unknown) => session.decide(suggestion, accepted === true))
   handle(CHANNELS.setApiKey, setApiKey)
   handle(CHANNELS.removeApiKey, () => {
     session.stop()
@@ -386,6 +432,7 @@ function start(): void {
   }
 
   settings = database.loadSettings()
+  memories = database.listMemories()
   facts = { activity: 'idle', muted: settings.muted, error: null }
   if (damagedCopy) {
     facts.error = {

@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { Declined, type ReplyRequest } from './request'
+import { MEMORY_TOOL } from './memory'
+import { Declined, type ReplyRequest, type ToolCall } from './request'
 
 function connect(apiKey: string, baseURL?: string): Anthropic {
   // Named explicitly, so keys or addresses set elsewhere on the computer are never picked up by accident.
@@ -12,7 +13,7 @@ export async function checkClaudeKey(apiKey: string, model: string, baseURL?: st
 }
 
 /** Send the conversation and pass the reply on as it is written. */
-export async function* streamClaude(options: ReplyRequest): AsyncGenerator<string> {
+export async function* streamClaude(options: ReplyRequest): AsyncGenerator<string | ToolCall> {
   const stream = connect(options.apiKey, options.baseURL).beta.messages.stream(
     {
       model: options.model,
@@ -25,6 +26,9 @@ export async function* streamClaude(options: ReplyRequest): AsyncGenerator<strin
       ...(options.model.includes('haiku')
         ? {}
         : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }),
+      ...(options.useMemory
+        ? { tools: [{ name: MEMORY_TOOL.name, description: MEMORY_TOOL.description, input_schema: MEMORY_TOOL.parameters }] }
+        : {}),
       messages: options.history
     },
     { signal: options.signal }
@@ -32,8 +36,13 @@ export async function* streamClaude(options: ReplyRequest): AsyncGenerator<strin
   for await (const event of stream) {
     if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') yield event.delta.text
   }
-  const { stop_reason } = await stream.finalMessage()
+  const { stop_reason, content } = await stream.finalMessage()
   if (stop_reason === 'refusal') throw new Declined()
+  // Cut short, a request could be missing its end.
+  if (stop_reason !== 'tool_use') return
+  for (const block of content) {
+    if (block.type === 'tool_use' && block.name === MEMORY_TOOL.name) yield { input: block.input }
+  }
 }
 
 /** Null when the problem did not come from Claude. */

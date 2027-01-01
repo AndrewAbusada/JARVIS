@@ -1,6 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { MemoryChange } from '@shared/memory'
 import { checkKey, describeAiError, looksLikeKey, streamReply } from '../../src/main/ai'
 import type { Turn } from '../../src/main/voice/session'
 
@@ -15,8 +16,8 @@ afterEach(() => {
 async function ask(
   answer: (response: ServerResponse) => void,
   history: Turn[] = [{ role: 'user', content: 'Hello' }]
-): Promise<{ text: string; problem: string; url: string; headers: Record<string, unknown>; body: any }> {
-  const got = { text: '', problem: '', url: '', headers: {} as Record<string, unknown>, body: undefined as any }
+): Promise<{ text: string; problem: string; url: string; headers: Record<string, unknown>; body: any; changes: MemoryChange[] }> {
+  const got = { text: '', problem: '', url: '', headers: {} as Record<string, unknown>, body: undefined as any, changes: [] as MemoryChange[] }
   server = createServer(async (request, response) => {
     let body = ''
     for await (const chunk of request) body += chunk
@@ -27,7 +28,10 @@ async function ask(
   const baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const signal = new AbortController().signal
   try {
-    for await (const text of streamReply({ apiKey: 'AQ.key', model: 'gemini-3.5-flash-lite', baseURL, history, signal })) got.text += text
+    for await (const text of streamReply({ apiKey: 'AQ.key', model: 'gemini-3.5-flash-lite', baseURL, history, signal, memories: [] })) {
+      if (typeof text === 'string') got.text += text
+      else got.changes.push(text)
+    }
   } catch (error) {
     got.problem = describeAiError(error).message
   }
@@ -65,6 +69,14 @@ describe('Gemini', () => {
       response.end()
     })
     expect(got).toMatchObject({ text: 'Café ☕ time.', problem: '' })
+  })
+  it('passes on a memory suggestion', async () => {
+    const functionCall = { name: 'suggest_memory_change', args: { action: 'add', text: 'You have a dog.' } }
+    const got = await ask((response) =>
+      response.end(says('Lovely.') + event({ candidates: [{ content: { parts: [{ functionCall }] }, finishReason: 'STOP' }] }))
+    )
+    expect(got).toMatchObject({ text: 'Lovely.', problem: '', changes: [{ kind: 'add', content: 'You have a dog.' }] })
+    expect(got.body.tools[0].functionDeclarations[0].name).toBe('suggest_memory_change')
   })
   it('explains problems in plain words', async () => {
     const quota = (quotaId: string): object => ({ details: [{ violations: [{ quotaId }] }] })

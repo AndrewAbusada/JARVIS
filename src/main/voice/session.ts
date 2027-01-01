@@ -1,7 +1,8 @@
 import type { Live, Message } from '@shared/api'
 import type { Activity, AssistantError } from '@shared/assistant'
+import { approvalQuestion, type MemoryChange } from '@shared/memory'
 import type { EarsMode, FromEars } from './protocol'
-import { hasWords, isEcho, isGoodbye, SentenceSplitter, speakable, withoutWakePhrase } from './text'
+import { hasWords, isEcho, isGoodbye, isNo, isYes, SentenceSplitter, speakable, withoutWakePhrase } from './text'
 
 /** How long JARVIS waits for you to speak before going back to standby. */
 const LISTEN_MS = 8000
@@ -21,7 +22,9 @@ export interface SessionParts {
   duck(quiet: boolean): void
   /** A short sound that says "I'm listening". */
   cue(): void
-  reply(history: Turn[], signal: AbortSignal): AsyncIterable<string>
+  reply(history: Turn[], signal: AbortSignal): AsyncIterable<string | MemoryChange>
+  /** Only ever called after the person said yes. */
+  changeMemory(change: MemoryChange): void
   describeError(error: unknown): AssistantError
   startConversation(title: string): number
   saveMessage(conversationId: number, role: Message['role'], content: string): void
@@ -38,6 +41,8 @@ interface Reply {
   started: number
   ended: number
   complete: boolean
+  /** False when the AI was not needed. */
+  timed: boolean
   askedAt: number
   /** When the first words were ready to be spoken. */
   repliedAt: number
@@ -61,6 +66,9 @@ export class VoiceSession {
   /** The end of the reply that just finished, which the microphone may still pick up. */
   private justSaid = ''
   private timing: Live['timing'] = null
+  private suggestion: MemoryChange | null = null
+  /** JARVIS just asked about the suggestion, so the next words may be the answer. */
+  private asked = false
 
   constructor(
     private readonly parts: SessionParts,
@@ -82,7 +90,7 @@ export class VoiceSession {
   }
 
   get live(): Live {
-    return { messages: this.history, hearing: this.hearing, timing: this.timing }
+    return { messages: this.history, hearing: this.hearing, timing: this.timing, suggestion: this.suggestion }
   }
 
   /** Start listening because of the shortcut or the button. */
@@ -103,7 +111,29 @@ export class VoiceSession {
     this.stop()
     this.conversationId = null
     this.history = []
+    this.drop()
+  }
+
+  /** Settle the suggestion on screen with a click. */
+  decide(suggestion: MemoryChange, accepted: boolean): void {
+    // It may have been answered, or replaced by another one, a moment ago.
+    if (JSON.stringify(suggestion) !== JSON.stringify(this.suggestion)) return
+    this.settle(accepted)
+  }
+
+  /** Withdraw the suggestion without changing anything. */
+  drop(): void {
+    this.suggestion = null
+    this.asked = false
     this.publish()
+  }
+
+  private settle(accepted: boolean): string {
+    const change = this.suggestion!
+    if (accepted) this.parts.changeMemory(change)
+    this.drop()
+    if (!accepted) return change.kind === 'forget' ? "Okay, I'll keep it." : "Okay, I won't save it."
+    return change.kind === 'forget' ? "Done. I've forgotten it." : "Done. I'll remember that."
   }
 
   /** The conversation was deleted from history, so do not add to it. */
@@ -141,7 +171,7 @@ export class VoiceSession {
 
   chunkStarted(turn: number, index: number): void {
     if (this.current?.turn !== turn) return
-    if (index === 0) this.timing = { ai: this.current.repliedAt - this.current.askedAt, voice: this.now() - this.current.repliedAt }
+    if (index === 0 && this.current.timed) this.timing = { ai: this.current.repliedAt - this.current.askedAt, voice: this.now() - this.current.repliedAt }
     this.current.started = Math.max(this.current.started, index + 1)
     this.parts.onActivity('speaking')
   }
@@ -156,9 +186,13 @@ export class VoiceSession {
     this.hearing = ''
     const words = withoutWakePhrase(text)
     const request = words.charAt(0).toUpperCase() + words.slice(1)
+    const asked = this.asked && this.suggestion !== null
+    if (hasWords(request)) this.asked = false
     if (!hasWords(request)) {
       // Only the wake phrase, or a noise. Keep waiting for the question, but never longer because of noise.
       this.listen(false, hasWords(text))
+    } else if (asked && (isYes(request) || isNo(request))) {
+      void this.answer(request, this.settle(isYes(request)))
     } else if (isGoodbye(request)) {
       this.wait()
     } else {
@@ -213,12 +247,14 @@ export class VoiceSession {
     this.timer = null
   }
 
-  private async answer(request: string): Promise<void> {
+  /** Answer with the AI, or with words that are already decided. */
+  private async answer(request: string, decided?: string): Promise<void> {
     this.clearTimer()
     this.phase = 'replying'
     if (this.conversationId !== null && this.now() - this.lastTalk > CONVERSATION_MS) {
       this.conversationId = null
       this.history = []
+      this.suggestion = null
     }
     this.conversationId ??= this.parts.startConversation(titleFrom(request))
     this.lastTalk = this.now()
@@ -234,6 +270,7 @@ export class VoiceSession {
       started: 0,
       ended: 0,
       complete: false,
+      timed: decided === undefined,
       askedAt: this.now(),
       repliedAt: 0
     }
@@ -258,14 +295,27 @@ export class VoiceSession {
 
     try {
       let shown: { content: string } | null = null
-      for await (const text of this.parts.reply(past.map(({ role, content }) => ({ role, content })), reply.stop.signal)) {
-        if (this.current !== reply) return
+      const write = (text: string): void => {
         shown ??= this.add('assistant', '')
         shown.content += text
         this.publish()
         speak(splitter.push(text))
       }
+      const source = decided
+        ? [decided]
+        : this.parts.reply(past.map(({ role, content }) => ({ role, content })), reply.stop.signal)
+      let suggestion: MemoryChange | null = null
+      for await (const part of source) {
+        if (this.current !== reply) return
+        if (typeof part === 'string') write(part)
+        else suggestion = part
+      }
       if (this.current !== reply) return
+      if (suggestion) {
+        this.suggestion = suggestion
+        this.asked = true
+        write(`${shown === null ? '' : ' '}${approvalQuestion(suggestion)}`)
+      }
       speak(splitter.flush())
       if (reply.pieces.length === 0) throw new Error('The AI sent an empty reply.')
       reply.complete = true

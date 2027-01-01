@@ -15,6 +15,8 @@ export interface Settings {
   /** Listen for "Hey Jarvis" whenever the microphone is not muted. */
   wakeWord: boolean
   showOnWake: boolean
+  /** Send approved memories along with each question, and let JARVIS suggest new ones. */
+  useMemory: boolean
   model: string
   voice: string
   /** 1 is normal speed. */
@@ -59,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trayTipShown: false,
   wakeWord: true,
   showOnWake: true,
+  useMemory: true,
   model: MODELS[0].id,
   voice: VOICES[0].id,
   speechRate: 1

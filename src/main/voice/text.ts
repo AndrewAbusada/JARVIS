@@ -80,3 +80,17 @@ export function patienceFor(text: string): number {
   if (partWay.test(last) || /[,\-–…]\W*$/.test(text)) return 1.4
   return /[.?!]\W*$/.test(text) ? 0.6 : 0.9
 }
+
+const plainly = (text: string): string => words(withoutWakePhrase(text)).join(' ')
+const POLITE = '(?: (?:please|thanks|thank you|jarvis))*'
+
+/** A clear yes and nothing else. Anything longer could mean something different. */
+export const isYes = (text: string): boolean =>
+  new RegExp(
+    `^(?:(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|of course|definitely)(?: (?:do|sure|do it|do that|go ahead|save it|save that|remember it|remember that|you should|you can|that's right))?|do it|go ahead|please do|save it|remember it|remember that|that's right|correct)${POLITE}$`
+  ).test(plainly(text))
+
+export const isNo = (text: string): boolean =>
+  new RegExp(
+    `^(?:(?:no|nope|nah)(?: (?:don't|don't do that|don't save it|don't save that|don't remember that|leave it|you shouldn't))?|don't|don't do that|don't save it|don't save that|don't remember that)${POLITE}$`
+  ).test(plainly(text))

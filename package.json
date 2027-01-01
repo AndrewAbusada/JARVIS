@@ -1,7 +1,7 @@
 {
   "name": "jarvis",
   "productName": "JARVIS",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Personal AI desktop assistant for Windows 11",
   "author": "Andrew Abusada",

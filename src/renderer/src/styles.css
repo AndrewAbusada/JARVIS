@@ -715,3 +715,64 @@ select {
   max-width: none;
   margin-top: 8px;
 }
+
+/* Memory */
+.memory-card {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 24px;
+  padding: 16px;
+  border: 1px solid var(--cyan);
+  border-radius: 8px;
+  background: var(--deep);
+  overflow-wrap: anywhere;
+}
+
+.memory-card h3 {
+  font: 500 15px/1.4 var(--display);
+  color: var(--cyan);
+}
+
+.memory-card .old {
+  color: var(--muted-text);
+  text-decoration: line-through;
+}
+
+.memory-privacy {
+  margin: 12px 0 18px;
+}
+
+.memory-form {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.memory-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--deep);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.memories {
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.memories li {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.memories .memory-form {
+  margin: 0;
+}

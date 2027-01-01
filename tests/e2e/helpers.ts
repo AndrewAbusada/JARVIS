@@ -66,6 +66,8 @@ export class Jarvis {
 
 export interface AskedAi {
   model: string
+  /** What the AI was told about itself and its memory. */
+  system: string
   messages: { role: string; content: string }[]
 }
 
@@ -73,7 +75,7 @@ export const CLAUDE_KEY = 'sk-ant-test-0123456789'
 export const GEMINI_KEY = 'AQ.test-0123456789'
 
 /** Stands in for both AI services. It speaks their streaming formats and records what it was asked. */
-export async function startFakeAi(replies: string[]): Promise<{ url: string; asked: AskedAi[]; server: Server }> {
+export async function startFakeAi(replies: (string | { memory: object })[]): Promise<{ url: string; asked: AskedAi[]; server: Server }> {
   const asked: AskedAi[] = []
   const server = createServer(async (request, response) => {
     const gemini = request.url!.startsWith('/v1beta/')
@@ -102,7 +104,9 @@ export async function startFakeAi(replies: string[]): Promise<{ url: string; ask
     for await (const chunk of request) body += chunk
     const question = gemini ? readGeminiQuestion(request.url!, body) : (JSON.parse(body) as AskedAi)
     asked.push(question)
-    const words = (replies[asked.length - 1] ?? 'No more replies.').split(/(?<= )/)
+    const reply = replies[asked.length - 1] ?? 'No more replies.'
+    const words = typeof reply === 'string' ? reply.split(/(?<= )/) : []
+    const memory = typeof reply === 'string' ? null : reply.memory
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 15))
     if (gemini) {
@@ -110,6 +114,10 @@ export async function startFakeAi(replies: string[]): Promise<{ url: string; ask
         const finish = index === words.length - 1 ? { finishReason: 'STOP' } : {}
         response.write(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text }] }, ...finish }] })}\r\n\r\n`)
         await pause()
+      }
+      if (memory) {
+        const parts = [{ functionCall: { name: 'suggest_memory_change', args: memory } }]
+        response.write(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] })}\r\n\r\n`)
       }
       response.end()
       return
@@ -128,7 +136,12 @@ export async function startFakeAi(replies: string[]): Promise<{ url: string; ask
       await pause()
     }
     send('content_block_stop', { index: 0 })
-    send('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } })
+    if (memory) {
+      send('content_block_start', { index: 1, content_block: { type: 'tool_use', id: 'toolu_1', name: 'suggest_memory_change', input: {} } })
+      send('content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify(memory) } })
+      send('content_block_stop', { index: 1 })
+    }
+    send('message_delta', { delta: { stop_reason: memory ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } })
     send('message_stop', {})
     response.end()
   })
@@ -137,9 +150,10 @@ export async function startFakeAi(replies: string[]): Promise<{ url: string; ask
 }
 
 function readGeminiQuestion(url: string, body: string): AskedAi {
-  const { contents } = JSON.parse(body) as { contents: { role: string; parts: { text: string }[] }[] }
+  const { contents, systemInstruction } = JSON.parse(body) as { systemInstruction: { parts: { text: string }[] }; contents: { role: string; parts: { text: string }[] }[] }
   return {
     model: /models\/([^:]+):streamGenerateContent/.exec(url)![1]!,
+    system: systemInstruction.parts[0]!.text,
     messages: contents.map(({ role, parts }) => ({ role, content: parts.map((part) => part.text).join('') }))
   }
 }

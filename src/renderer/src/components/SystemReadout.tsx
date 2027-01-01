@@ -26,7 +26,7 @@ export function SystemReadout(): React.JSX.Element | null {
     <dl className="readout" aria-label="This computer">
       <Reading label="Processor" percent={cpuPercent} detail="All cores" />
       <Reading
-        label="Memory"
+        label="RAM"
         percent={(memoryUsed / memoryTotal) * 100}
         detail={`${(memoryUsed / GB).toFixed(1)} of ${(memoryTotal / GB).toFixed(1)} GB`}
       />

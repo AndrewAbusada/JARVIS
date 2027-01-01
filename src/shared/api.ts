@@ -1,4 +1,5 @@
 import type { Activity, AssistantError, AssistantFacts, AssistantState } from './assistant'
+import type { Memory, MemoryChange } from './memory'
 import type { EditableSettings, Settings } from './settings'
 
 export interface Snapshot {
@@ -13,6 +14,7 @@ export interface Snapshot {
   /** Whether the chosen model's service has a key. The key itself never leaves the desktop side. */
   hasApiKey: boolean
   micUse: MicUse
+  memories: Memory[]
   startup: { supported: boolean; enabled: boolean }
 }
 
@@ -35,6 +37,8 @@ export interface Live {
   hearing: string
   /** How long the last answer took, in milliseconds. Null before the first one. */
   timing: { ai: number; voice: number } | null
+  /** A memory change waiting for a yes or no. */
+  suggestion: MemoryChange | null
 }
 
 export interface SpokenChunk {
@@ -70,7 +74,7 @@ export interface Message {
 }
 
 export type Result = { ok: true } | { ok: false; error: string }
-export type View = 'live' | 'history' | 'settings'
+export type View = 'live' | 'history' | 'memory' | 'settings'
 
 export const CHANNELS = {
   getSnapshot: 'app:get-snapshot',
@@ -85,6 +89,11 @@ export const CHANNELS = {
   getMessages: 'history:messages',
   deleteConversation: 'history:delete',
   clearHistory: 'history:clear',
+  addMemory: 'memory:add',
+  updateMemory: 'memory:update',
+  deleteMemory: 'memory:delete',
+  clearMemories: 'memory:clear',
+  decideMemory: 'memory:decide',
   setApiKey: 'ai:set-key',
   removeApiKey: 'ai:remove-key',
   openKeyPage: 'ai:open-key-page',
@@ -124,6 +133,12 @@ export interface JarvisApi {
   getMessages(conversationId: number): Promise<Message[]>
   deleteConversation(conversationId: number): Promise<void>
   clearHistory(): Promise<void>
+  addMemory(content: string): Promise<Result>
+  updateMemory(id: number, content: string): Promise<Result>
+  deleteMemory(id: number): Promise<void>
+  clearMemories(): Promise<void>
+  /** Answer the suggestion on screen. It is passed back so that a newer one is never approved by mistake. */
+  decideMemory(suggestion: MemoryChange, accepted: boolean): Promise<void>
   /** Checks the key with the chosen model's service, then stores it encrypted. */
   setApiKey(key: string): Promise<Result>
   removeApiKey(): Promise<void>

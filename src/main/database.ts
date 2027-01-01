@@ -1,6 +1,7 @@
 import { existsSync, renameSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import type { Conversation, Message } from '@shared/api'
+import type { Memory } from '@shared/memory'
 import { cleanSettings, DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 
 /** Each entry upgrades the database by one version. Never edit an entry that has shipped. */
@@ -32,6 +33,14 @@ const MIGRATIONS = [
   CREATE TABLE secrets (
     name TEXT PRIMARY KEY,
     encrypted BLOB NOT NULL
+  ) STRICT;
+  `,
+  `
+  CREATE TABLE memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
   ) STRICT;
   `
 ]
@@ -132,10 +141,44 @@ export class Database {
 
   deleteConversation(id: number): void {
     this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id)
+    this.eraseTraces()
   }
 
   clearHistory(): void {
     this.db.exec('DELETE FROM conversations')
+    this.eraseTraces()
+  }
+
+  listMemories(): Memory[] {
+    return this.db
+      .prepare('SELECT id, content, created_at AS createdAt, updated_at AS updatedAt FROM memories ORDER BY id')
+      .all() as unknown as Memory[]
+  }
+
+  addMemory(content: string, now = Date.now()): void {
+    this.db.prepare('INSERT INTO memories (content, created_at, updated_at) VALUES (?, ?, ?)').run(content, now, now)
+  }
+
+  /** False when that memory no longer exists. */
+  updateMemory(id: number, content: string, now = Date.now()): boolean {
+    const { changes } = this.db.prepare('UPDATE memories SET content = ?, updated_at = ? WHERE id = ?').run(content, now, id)
+    this.eraseTraces()
+    return Number(changes) > 0
+  }
+
+  deleteMemory(id: number): void {
+    this.db.prepare('DELETE FROM memories WHERE id = ?').run(id)
+    this.eraseTraces()
+  }
+
+  clearMemories(): void {
+    this.db.exec('DELETE FROM memories')
+    this.eraseTraces()
+  }
+
+  /** Recent changes also sit in a side file for a while. Empty it, so that deleted means gone. */
+  private eraseTraces(): void {
+    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   }
 
   close(): void {
