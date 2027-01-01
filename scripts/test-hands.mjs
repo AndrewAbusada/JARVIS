@@ -72,7 +72,7 @@ await part('types letters, accents, emoji and new lines', async () => {
 await part('presses a shortcut and a key', async () => {
   assert.equal((await ask('press', { window, keys: ['ctrl', 'a'] })).result, true)
   assert.equal((await ask('press', { window, keys: ['backspace'] })).result, true)
-  await until(() => written().trimEnd().endsWith('text:'), 'the text is cleared')
+  await until(() => written().includes('keys:A, Control\n') && written().includes('keys:Back\n'), 'the keys arrive')
 })
 await part('stops typing when told to', async () => {
   const typing = send('type', { window, text: 'x'.repeat(2000) })

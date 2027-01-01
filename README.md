@@ -2,7 +2,7 @@
 
 A personal AI desktop assistant for Windows 11.
 
-**Phases 1, 2 and 3 are built.** You can say "Hey Jarvis", ask something, hear an answer, and have JARVIS remember things you approve. JARVIS can't control your computer yet. That comes next; see [the plan](docs/PLAN.md).
+**All five phases are built.** You can say "Hey Jarvis", ask something, hear an answer, have JARVIS remember things you approve, and have it do things on your computer with your permission; see [the plan](docs/PLAN.md).
 
 ## What works today
 
@@ -10,6 +10,9 @@ A personal AI desktop assistant for Windows 11.
 - Talk over JARVIS to interrupt. Say "stop" or "that's all" to end the conversation.
 - What you both say appears live, and is saved in History on your computer.
 - Say "Remember that...", and JARVIS asks before saving it. Say yes or no, or click. The Memory tab lets you review, add, edit, delete and clear memories, or turn memory off.
+- Ask JARVIS to open or close apps, open websites, find, open, move or tidy files, type, press keys, click buttons by name, change the volume, or lock the screen. It asks first: say yes or no, or click. Moved files can be put back.
+- The Control tab sets what JARVIS may do, lists everything it did, and holds your own saved commands.
+- JARVIS can't see your screen, read what is in your files, or delete files.
 - The microphone status is always on screen, and Mute cuts the microphone off.
 - Runs in the system tray, opens with Ctrl + Alt + J, and can start with Windows.
 - Five British voices, speaking speed, volume, and microphone and speaker choice.

@@ -6,7 +6,7 @@ JARVIS is two programs that talk through one narrow gate.
 
 | Part | Folder | Job |
 | --- | --- | --- |
-| Desktop side | `src/main` | Window, tray, shortcut, startup, saved data, permissions. The AI connection and voice engines. Later: computer control. |
+| Desktop side | `src/main` | Window, tray, shortcut, startup, saved data, permissions. The AI connection, voice engines and computer control. |
 | Gate | `src/preload` | The short list of requests the interface may make. |
 | Interface | `src/renderer` | Everything you see. It has no access to files, keys or Windows. |
 | Shared rules | `src/shared` | States, settings and shortcut rules used by both sides. |
@@ -52,6 +52,19 @@ Interruptions: the browser engine removes JARVIS's own voice from the microphone
 ## Memory
 
 The AI can only *suggest* a change, through one tool (`src/main/ai/memory.ts`). The app itself asks the question, and only a clear yes or a click changes anything, so the AI can't save by itself. Approved memories are short sentences, sent with each question while memory is on. Passwords, codes and card numbers are refused. Deleting overwrites the saved data and empties SQLite's side file.
+
+## Computer control
+
+```
+AI -> tool request -> checks and permission (src/main/hands) -> question -> yes -> Windows helper (native/Hands.cs)
+```
+
+- The AI can only *request* an action. The app checks it, works out exactly what it means, and asks with its own words. The interface sends back only the number of the plan and the answer, so neither side can swap in something else.
+- `jarvis-hands.exe` does the few things that need Windows itself: listing and opening Start menu apps, windows, keys and clicks. It is small, built from source by the C# compiler that comes with Windows, and ends with JARVIS.
+- Clicking uses the names that screen readers use, so no pictures of the screen are taken. Two things with the same name means no click.
+- File names, window names and command output stay on this computer. JARVIS says "I found 3, which one?" because what it says aloud becomes part of the conversation the AI sees.
+- Programs that control Windows or hold passwords always ask before opening, and JARVIS never types or clicks in them or in password boxes. Clicks that buy, delete, submit or confirm need a click, not a spoken yes.
+- Only documents are opened, never files that would run. Moves never overwrite. Nothing is deleted.
 
 ## Safety rules in place now
 

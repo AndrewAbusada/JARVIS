@@ -94,6 +94,23 @@ describe('Gemini', () => {
     server.close()
     expect(got).toEqual([{ tool: 'open_app', input: { name: 'Spotify' } }, { tool: 'undo_move', input: {} }])
   })
+  it('tries again after a hiccup, but never after it began to answer', async () => {
+    let tries = 0
+    const got = await ask((response) => {
+      if (++tries === 1) response.writeHead(503).end('{}')
+      else response.end(says('Hello.') + event({ candidates: [{ finishReason: 'STOP' }] }))
+    })
+    expect(got).toMatchObject({ text: 'Hello.', problem: '' })
+    server!.close()
+    tries = 0
+    const cut = await ask((response) => {
+      tries++
+      response.end(says('Hel'))
+    })
+    expect(cut.text).toBe('Hel')
+    expect(cut.problem).toContain('could not reach')
+    expect(tries).toBe(1)
+  })
   it('explains problems in plain words', async () => {
     const quota = (quotaId: string): object => ({ details: [{ violations: [{ quotaId }] }] })
     const cases: [(response: ServerResponse) => void, string][] = [

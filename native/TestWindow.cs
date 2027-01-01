@@ -23,6 +23,8 @@ static class TestWindow
         secret.TextChanged += (sender, e) => log("secret typed");
         form.FormClosed += (sender, e) => log("closed");
         form.Controls.AddRange(new Control[] { text, greet, asks, twin1, twin2, secret });
+        form.KeyPreview = true;
+        form.KeyDown += (sender, e) => log("keys:" + e.KeyData);
         form.Shown += (sender, e) => log("ready");
         Application.Run(form);
     }

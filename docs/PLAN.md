@@ -18,10 +18,15 @@ Lasting memories saved only with approval, by voice or click, with a screen to r
 
 Not included: searching old conversations by voice. They stay in History.
 
-## Phase 4: computer control
+## Phase 4: computer control (built)
 
-Approved apps, files, websites, typing and clicking, and approved commands. Each kind of action has its own permission. Anything destructive or sensitive always asks first, and every action is logged.
+Open and close apps, open websites, find, open, move and tidy files, type, press keys, click by name, volume and media keys, lock the screen, and run commands saved by the person. Each kind of action has its own permission. Closing, moving, typing, clicking and commands always ask. Everything is listed, and file moves can be undone.
 
-## Phase 5: polish
+Not included: seeing the screen, reading file contents, deleting files, and working in programs that run as administrator.
 
-Speed, animation, reliability and long-running use.
+## Phase 5: polish (built)
+
+- Speed: the AI connection opens while the person is still talking, actions need only one AI request, and short network hiccups are retried.
+- Battery: the animation draws less often while another program is in use and stops when hidden. Waiting for the wake word can be turned off on battery.
+- Reliability: the microphone is reopened after sleep and after it is plugged back in.
+- Animation: a power-up when JARVIS opens, a pulse when it has done something, and softer arrivals for messages and cards.

@@ -63,7 +63,24 @@ export async function checkGeminiKey(apiKey: string, model: string, baseURL = AD
 /** Gemini refuses an empty list of settings, so leave it out. */
 const declare = ({ parameters, ...tool }: Tool): object => (Object.keys(parameters.properties).length ? { ...tool, parameters } : tool)
 
+/** Try once more after a short hiccup, but only while nothing has been said or asked for yet. */
 export async function* streamGemini(request: ReplyRequest): AsyncGenerator<string | ToolCall> {
+  let started = false
+  try {
+    for await (const part of streamOnce(request)) {
+      started = true
+      yield part
+    }
+  } catch (error) {
+    const passing = error instanceof Unreachable || (error instanceof GeminiError && error.status >= 500)
+    if (started || !passing || request.signal.aborted) throw error
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    if (request.signal.aborted) throw error
+    yield* streamOnce(request)
+  }
+}
+
+async function* streamOnce(request: ReplyRequest): AsyncGenerator<string | ToolCall> {
   const response = await ask(
     `${request.baseURL ?? ADDRESS}/v1beta/models/${request.model}:streamGenerateContent?alt=sse`,
     request.apiKey,
