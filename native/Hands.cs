@@ -91,7 +91,7 @@ static class Hands
             case "windows": return Windows();
             case "open": Open(Text(request, "app")); return true;
             case "close": PostMessage(window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); return true;
-            case "isOpen": return IsWindow(window) && IsWindowVisible(window);
+            case "isOpen": return IsOpen(window);
             case "type": TypeText(window, Text(request, "text")); return true;
             case "press": Press(window, Strings(request, "keys")); return true;
             case "find": return Find(window, Text(request, "name"));
@@ -202,14 +202,25 @@ static class Hands
         AllowSetForegroundWindow(ASFW_ANY);
     }
 
+    /// <summary>A window that is closing is hidden first, and still exists for a moment.</summary>
+    static bool IsOpen(IntPtr window)
+    {
+        return IsWindow(window) && IsWindowVisible(window);
+    }
+
     static void BringForward(IntPtr window)
     {
-        if (!IsWindow(window)) throw new Problem("window-gone");
+        if (!IsOpen(window)) throw new Problem("window-gone");
         if (RunsAsAdministrator(window)) throw new Problem("administrator");
         if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
         for (var attempt = 0; attempt < 10; attempt++)
         {
-            if (InFront(window)) { Thread.Sleep(60); return; }
+            if (InFront(window))
+            {
+                Thread.Sleep(60);
+                if (InFront(window) && IsOpen(window)) return;
+            }
+            if (!IsOpen(window)) throw new Problem("window-gone");
             LetNewWindowsComeForward();
             SetForegroundWindow(window);
             Thread.Sleep(80);
@@ -385,7 +396,7 @@ static class Hands
     /// <summary>Look for one thing to click by the name that screen readers would read out.</summary>
     static object Find(IntPtr window, string wanted)
     {
-        if (!IsWindow(window)) throw new Problem("window-gone");
+        if (!IsOpen(window)) throw new Problem("window-gone");
         var plain = Plain(wanted);
         if (plain == "") throw new Problem("not-found");
         var matches = new List<Match>();
