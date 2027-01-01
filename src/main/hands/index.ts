@@ -171,7 +171,7 @@ export class Hands {
         if (!(error instanceof Problem || error instanceof Refusal)) console.error('An action failed', error)
         const reason = explain(error)
         this.log(step, 'failed', error instanceof Problem && error.detail ? `${reason} ${error.detail}` : reason)
-        said.push(i > 0 ? `I did the first ${i === 1 ? 'step' : `${i} steps`}, then stopped. ${reason}` : reason)
+        said.push(i > 0 ? `I did the first ${i === 1 ? 'step' : `${i} steps`}. ${reason}` : reason)
         this.parts.changed()
         return said.at(-1)!
       }
@@ -258,8 +258,8 @@ export class Hands {
         const typed = typeof input['text'] === 'string' ? input['text'].replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '') : ''
         if (!typed.trim()) throw new Refusal("I'm not sure what to type.")
         if (typed.length > LONGEST_TEXT) throw new Refusal("That's too long for me to type in one go.")
-        return [await this.inWindow(hasEarlierStep, signal, 'type this', 'Type', typed, async (window) => {
-          await this.helper.ask('type', { window, text: typed }, signal, 20_000 + typed.length * 40)
+        return [await this.inWindow(hasEarlierStep, signal, 'type this', 'Type', typed, async (window, runSignal) => {
+          await this.helper.ask('type', { window, text: typed }, runSignal, 20_000 + typed.length * 40)
           return 'Typed.'
         })]
       }
@@ -268,8 +268,8 @@ export class Hands {
         const keys = readKeys(words(input['keys']))
         if (!keys) throw new Refusal("That's not a key combination I'm allowed to use.")
         const name = keys.map((key) => key[0]!.toUpperCase() + key.slice(1)).join(' + ')
-        return [await this.inWindow(hasEarlierStep, signal, `press ${name.replaceAll(' + ', ' ')}`, `Press ${name}`, '', async (window) => {
-          await this.helper.ask('press', { window, keys }, signal)
+        return [await this.inWindow(hasEarlierStep, signal, `press ${name.replaceAll(' + ', ' ')}`, `Press ${name}`, '', async (window, runSignal) => {
+          await this.helper.ask('press', { window, keys }, runSignal)
           return 'Done.'
         })]
       }

@@ -260,20 +260,30 @@ static class Hands
     {
         BringForward(window);
         RefusePasswordBox();
-        foreach (var letter in text.Replace("\r\n", "\n"))
+        var front = GetForegroundWindow();
+        text = text.Replace("\r\n", "\n");
+        for (var i = 0; i < text.Length; i++)
         {
+            var letter = text[i];
             Check();
             // Never carry on into a window that came up in the meantime.
-            if (!InFront(window)) throw new Problem("interrupted");
+            if (GetForegroundWindow() != front) throw new Problem("interrupted");
             if (letter == '\n') Tap(VK_RETURN);
             else if (letter == '\t') Tap(VK_TAB);
-            else
-            {
-                Send(new KEYBDINPUT { wScan = letter, dwFlags = KEYEVENTF_UNICODE });
-                Send(new KEYBDINPUT { wScan = letter, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP });
-            }
+            // An emoji is made of two halves that have to arrive together.
+            else if (char.IsHighSurrogate(letter) && i + 1 < text.Length) Send(Letter(letter).Concat(Letter(text[++i])).ToArray());
+            else Send(Letter(letter));
             Thread.Sleep(6);
         }
+    }
+
+    static KEYBDINPUT[] Letter(char letter)
+    {
+        return new[]
+        {
+            new KEYBDINPUT { wScan = letter, dwFlags = KEYEVENTF_UNICODE },
+            new KEYBDINPUT { wScan = letter, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP }
+        };
     }
 
     static void RefusePasswordBox()
@@ -349,10 +359,10 @@ static class Hands
         Send(new KEYBDINPUT { wVk = code, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0) });
     }
 
-    static void Send(KEYBDINPUT key)
+    static void Send(params KEYBDINPUT[] keys)
     {
-        var inputs = new[] { new INPUT { type = INPUT_KEYBOARD, data = new INPUTDATA { key = key } } };
-        if (SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT))) != 1) throw new Problem("blocked");
+        var inputs = keys.Select(key => new INPUT { type = INPUT_KEYBOARD, data = new INPUTDATA { key = key } }).ToArray();
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT))) != inputs.Length) throw new Problem("blocked");
     }
 
     // Clicking ---------------------------------------------------------------------------------

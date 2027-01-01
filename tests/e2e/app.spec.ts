@@ -39,8 +39,9 @@ test('opens in standby with real readings, no invented content and no page error
 test('the core is really animated', async () => {
   await launch()
   const picture = () => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL())
+  // It powers up from nothing.
+  await expect.poll(async () => (await picture()).length).toBeGreaterThan(20_000)
   const first = await picture()
-  expect(first.length).toBeGreaterThan(20_000)
   await expect.poll(picture).not.toBe(first)
 })
 

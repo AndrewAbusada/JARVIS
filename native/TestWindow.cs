@@ -1,6 +1,7 @@
 // A small window for testing JARVIS's hands. It writes what happens to it into the file it was given.
 using System;
 using System.IO;
+using System.Text;
 using System.Windows.Forms;
 
 static class TestWindow
@@ -9,7 +10,7 @@ static class TestWindow
     static void Main(string[] args)
     {
         var form = new Form { Text = "JARVIS test window", Width = 420, Height = 320 };
-        var log = new Action<string>(line => File.AppendAllText(args[0], line + "\n"));
+        var log = new Action<string>(line => File.AppendAllText(args[0], line + "\n", new UTF8Encoding(false, false)));
         var text = new TextBox { Top = 10, Left = 10, Width = 360, Height = 80, Multiline = true, AccessibleName = "Notes" };
         var greet = new Button { Top = 100, Left = 10, Width = 120, Text = "Say hello" };
         var asks = new Button { Top = 100, Left = 140, Width = 120, Text = "Ask me" };

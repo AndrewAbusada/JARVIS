@@ -7,7 +7,7 @@ import { actionInstructions, actionTools } from '../../src/main/ai/actions'
 import { Database } from '../../src/main/database'
 import { Hands, type Prepared } from '../../src/main/hands'
 import { findFiles, planTidy, whereIs, wouldRun } from '../../src/main/hands/files'
-import { Helper } from '../../src/main/hands/helper'
+import { Helper, Problem } from '../../src/main/hands/helper'
 import { isConsequential, isSensitive, matchApp, readKeys, readSite } from '../../src/main/hands/policy'
 import { pickedFrom } from '../../src/main/voice/text'
 
@@ -65,6 +65,9 @@ describe('hands', () => {
   let opened: string[]
   let hands: Hands
   const signal = new AbortController().signal
+  /** The question is stopped the moment it is answered, and that must not stop the action. */
+  const question = (): AbortController => (questions.push(new AbortController()), questions.at(-1)!)
+  const questions: AbortController[] = []
   const inside = (...parts: string[]): string => join(root, ...parts)
   const put = (path: string, text = path): void => {
     mkdirSync(join(inside(path), '..'), { recursive: true })
@@ -73,10 +76,11 @@ describe('hands', () => {
     utimesSync(inside(path), old, old)
   }
   const ask = (...requests: [string, Record<string, unknown>][]): Promise<Prepared> =>
-    hands.prepare(requests.map(([tool, input]) => ({ tool, input })), signal)
+    hands.prepare(requests.map(([tool, input]) => ({ tool, input })), question().signal)
   const planFor = async (...requests: [string, Record<string, unknown>][]): Promise<Plan> => {
     const prepared = await ask(...requests)
     if (!('plan' in prepared)) throw new Error(`Expected a question, got ${JSON.stringify(prepared)}`)
+    questions.at(-1)!.abort()
     return prepared.plan
   }
 
@@ -95,7 +99,8 @@ describe('hands', () => {
     }
     hands = new Hands({
       helper: {
-        ask: async <T>(what: string, details: object = {}) => {
+        ask: async <T>(what: string, details: object = {}, signal?: AbortSignal) => {
+          if (signal?.aborted) throw new Problem('canceled')
           asked.push({ what, details: details as Record<string, unknown> })
           return (answers[what] ?? true) as T
         },
