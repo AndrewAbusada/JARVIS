@@ -117,6 +117,7 @@ export const LEAGUES = {
 
 interface Scoreboard {
   events?: {
+    id: string
     date: string
     status: { type: { state: string; shortDetail?: string } }
     competitions: { competitors: { homeAway: string; score?: string; team: { displayName: string; abbreviation?: string } }[] }[]
@@ -131,12 +132,22 @@ export async function scores(fetcher: Fetch, league: string, team: string, signa
     date.setDate(date.getDate() + offset)
     return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`
   }
-  const reach = team ? 8 : 1
-  const query = new URLSearchParams({ dates: `${day(-reach)}-${day(reach)}`, limit: '300' })
-  const board = (await (await get(fetcher, `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?${query}`, 'ESPN', signal)).json()) as Scoreboard
+  // Football and soccer teams play about once a week, the others every few days. ESPN answers for one day at a time.
+  const reach = !team ? 1 : /^(?:football|soccer)/.test(path) ? 8 : 4
+  const days = await Promise.allSettled(
+    Array.from({ length: reach * 2 + 1 }, async (_, i) => {
+      const response = await get(fetcher, `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?dates=${day(i - reach)}`, 'ESPN', signal)
+      return ((await response.json()) as Scoreboard).events ?? []
+    })
+  )
+  signal.throwIfAborted()
+  const answered = days.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  if (answered.length === 0) throw (days[0] as PromiseRejectedResult).reason
+  // Football answers with the whole week each time.
+  const events = new Map(answered.flat().map((event) => [event.id, event]))
   const wanted = team.toLowerCase().replace(/^the /, '')
   const now = Date.now()
-  const games = (board.events ?? [])
+  const games = [...events.values()]
     .map(({ date, status, competitions }) => ({ at: Date.parse(date), status: status.type, teams: competitions[0]?.competitors ?? [] }))
     .filter(({ teams }) => teams.length === 2 && (!wanted || teams.some((side) => `${side.team.displayName} ${side.team.abbreviation ?? ''}`.toLowerCase().includes(wanted))))
     .sort((a, b) => Math.abs(a.at - now) - Math.abs(b.at - now))

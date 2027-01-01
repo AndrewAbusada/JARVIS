@@ -50,7 +50,7 @@ describe('live information', () => {
   })
   it('reads scores, for one team or a whole day', async () => {
     const game = (date: string, state: string, away: string, home: string): object => ({
-      date, status: { type: { state, shortDetail: 'Final' } },
+      id: date, date, status: { type: { state, shortDetail: 'Final' } },
       competitions: [{ competitors: [
         { homeAway: 'home', score: '101', team: { displayName: home } },
         { homeAway: 'away', score: '99', team: { displayName: away } }
