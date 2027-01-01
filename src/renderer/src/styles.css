@@ -269,8 +269,13 @@ main {
 
 .readout {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reading-detail {
+  white-space: nowrap;
 }
 
 .reading dt {

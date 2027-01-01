@@ -7,7 +7,7 @@ function Reading({ label, percent, detail }: { label: string; percent: number | 
     <div className="reading">
       <dt>{label}</dt>
       <dd>
-        <span className="reading-value">{percent === null ? 'Measuring' : `${Math.round(percent)}%`}</span>
+        <span className="reading-value">{percent === null ? '…' : `${Math.round(percent)}%`}</span>
         <span className="reading-bar" aria-hidden="true">
           <span style={{ transform: `scaleX(${(percent ?? 0) / 100})` }} />
         </span>
