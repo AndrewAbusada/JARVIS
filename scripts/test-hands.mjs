@@ -120,7 +120,8 @@ await part('changes the volume', async () => assert.equal((await ask('media', { 
 await part('closes a window', async () => {
   await ask('close', { window })
   await until(() => written().includes('closed'), 'the window closes')
-  assert.equal((await ask('isOpen', { window })).result, false)
+  // The program writes that down just before its window disappears. JARVIS itself also keeps checking for a moment.
+  await until(async () => !(await ask('isOpen', { window })).result, 'the window is gone')
   assert.equal((await ask('type', { window, text: 'x' })).problem, 'window-gone')
 })
 test.kill()
